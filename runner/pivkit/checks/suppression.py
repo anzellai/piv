@@ -11,7 +11,7 @@ SUPPRESS_RE = re.compile(r"gitleaks:allow|osv-scanner:\s*ignore|nosec\b|noqa:\s*
 def run(ctx):
     findings = []
     for path, lines in ctx.added_lines().items():
-        if ctx.skip_text(path):
+        if ctx.skip_suppression_scan(path):
             continue
         for line_no, text in lines:
             if SUPPRESS_RE.search(text):

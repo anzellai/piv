@@ -13,6 +13,7 @@ Let a repository adopt the kit without a false `scan-suppression` finding on `.p
   `grep -n 'gitleaks:[a]llow' PIV.md`.
 - Every adoption adds `.piv/PIV.md`, so every adoption would fail the same way.
 - `personal-mail` and `prose` pass on `PIV.md` today. Only `scan-suppression` needs the skip.
+  Fixture: `prose-pass-managed-method-copy`, with `prose = true`.
 
 ## Consumers and blast radius
 
@@ -23,11 +24,16 @@ All 12 repositories that will adopt the kit. No repository has adopted it yet.
 A revert restores the old behaviour. Rollout:
 
 1. Merge with `piv merge`.
-2. Tag `v0.9.1` on the merge commit. The owner approved the proving and release tags.
-3. Move the pin of the scratch adoption pull request to `v0.9.1`. `PIV.md` and the templates
-   are unchanged since `v0.9.0`, so only the pin and its comment change.
+2. Tag `v0.9.1` on the merge commit. The owner approved the proving and release tags in chat
+   on 2026-12-27, and asked for the work end to end.
+3. Move the pin of the scratch adoption pull request to `v0.9.1`. The managed files are
+   unchanged since `v0.9.0`, so only the pin and its comment change. Command:
+   `git diff --quiet v0.9.0 <merge sha> -- PIV.md templates/caller.yml templates/agents-block.md`.
 4. Post its records and rerun `piv / rules`.
 5. Tag `v1.0.0` on the same commit once the proof passes.
+6. Change the scratch caller comment to `# v1.0.0`, with the same SHA. The highest tag on a
+   commit wins, so `# v0.9.1` would no longer match. Post a final record for the new head and
+   rerun `piv / rules`.
 
 The runner reports version 1.0.0 under the proving tag. This is accepted, because the proving
 tag and `v1.0.0` name the same commit.
@@ -60,20 +66,26 @@ None. The failing run on pull request 3 is the evidence.
 
 ## Slices
 
-1. `Context.skip_text` skips excluded paths and the exact managed copy. Only
-   `scan-suppression` uses it.
+1. `Context.skip_suppression_scan` skips excluded paths and the exact managed copy. Only
+   `scan-suppression` uses it, and a unit test holds that. In the kit itself nothing is
+   skipped, because there the method is the root `PIV.md`.
+2. `templates/plan.md` warns against quoting a suppression marker literally.
 
 ## Done criteria
 
 1. `python3 -I runner/piv selftest` exits 0, with the fixtures
    `scan-suppression-pass-managed-method-copy`, `scan-suppression-fail-edited-method-copy` and
    `scan-suppression-fail-method-copy-other-path`.
-2. The kit CI is green. Commands: `gh pr checks 3 -R anzellai/piv --required` shows every check
-   as pass, and the `test` job log matches `mutants: [0-9]+ run, 0 problem\(s\)`.
-3. Release criterion: after `v0.9.1`, `gh pr checks 3 -R anzellai/piv-spike-private --required`
-   shows every check as pass once the records are posted.
+2. The kit CI is green. Command: `gh pr checks 3 -R anzellai/piv --required` shows every check
+   as pass. The required `test` job runs `tests/mutants.py`, which exits 1 on any survivor.
+3. Release criterion, after rollout step 6:
+   `gh pr checks 3 -R anzellai/piv-spike-private --required` exits 0 with every check passing.
 
 ## Progress log
+
+- 2026-12-27: design review round 2 said CHANGES (1 blocker, 1 major, 3 minors). Final review
+  round 2 said DONE with minors. This revision adds rollout step 6, the managed-file command,
+  the approval pointer, the prose fixture, the kit-self guard and the rename.
 
 - 2026-12-27: design review said CHANGES (2 blockers, 3 majors, 3 minors). Final review said
   NOT DONE, for the same plan text. This revision drops the literal marker, narrows the skip to

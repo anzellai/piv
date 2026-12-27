@@ -1,0 +1,9 @@
+# The exact kit method passes `prose` and `personal-mail`, which do not skip it.
+[[base]]
+message = "chore: start"
+files = { "piv.toml" = "[checks]\nprose = true\n" }
+[[commits]]
+message = "chore: adopt"
+files = { ".piv/PIV.md" = "{{KIT_FILE:PIV.md}}" }
+[expect]
+only = ["prose", "personal-mail"]

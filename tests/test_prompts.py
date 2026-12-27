@@ -58,5 +58,14 @@ class KitSettings(unittest.TestCase):
             self.assertIn(path, r2)
 
 
+
+class SuppressionSkip(unittest.TestCase):
+    def test_only_the_suppression_check_skips_the_method_copy(self):
+        folder = os.path.join(KIT, "runner", "pivkit", "checks")
+        users = [n for n in sorted(os.listdir(folder)) if n.endswith(".py")
+                 and "skip_suppression_scan" in open(os.path.join(folder, n), encoding="utf-8").read()]
+        self.assertEqual(users, ["suppression.py"])
+
+
 if __name__ == "__main__":
     unittest.main()
