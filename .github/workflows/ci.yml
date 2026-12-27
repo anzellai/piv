@@ -1,0 +1,46 @@
+# Kit CI. Tests run the code in this pull request, as any CI does. The rules job reviews
+# this repository with the reusable workflow from the same commit.
+name: ci
+on:
+  pull_request: {}
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Selftest
+        run: python3 -I runner/piv selftest -v
+      - name: Mutants
+        run: python3 -I tests/mutants.py
+      - name: Workflow structure
+        run: python3 -I tests/workflows.py
+      - name: Unit tests
+        run: python3 -I -m unittest discover -s tests -p 'test_*.py' -t .
+      - name: actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -eu
+          curl -fsSLo al.tgz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  al.tgz" | sha256sum -c -
+          tar -xzf al.tgz actionlint
+          python3 -I tests/actionlint_filter.py ./actionlint
+  piv:
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      security-events: write
+    uses: ./.github/workflows/piv.yml
