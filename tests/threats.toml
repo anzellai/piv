@@ -36,7 +36,7 @@ T9-leak = ["test:tests.test_scan.OsvReal.test_unreadable_lock_file_fails_closed"
   "test:tests.test_scan.OsvReal.test_old_finding_stays_quiet_and_new_one_is_reported",
   "test:tests.test_scan.Configs.test_gitleaks_uses_kit_default_and_redacts",
   "test:tests.test_scan.Sarif.test_sarif_has_no_secret_field", "fixture:personal-mail-fail-real"]
-T10-release = ["fixture:managed-files-pass-two-tags-one-commit", "test:tests.test_audit.Tags.test_two_tags_on_one_commit_keep_the_highest",
+T10-release = ["test:tests.test_audit.Tags.test_tag_off_main_is_no_release", "fixture:managed-files-pass-two-tags-one-commit", "test:tests.test_audit.Tags.test_two_tags_on_one_commit_keep_the_highest",
   "fixture:workflow-pin-fail-tag-pin", "fixture:workflow-pin-fail-downgrade",
   "fixture:workflow-pin-fail-other-sha", "test:tests.test_audit.AuditPr.test_move_back_to_older_release_fails"]
 T11-bypass = ["test:tests.test_audit.Forbidden.test_403_on_rulesets_is_advisory",
@@ -47,4 +47,4 @@ T12-kit-self = ["test:tests.test_audit.KitSelf.test_kit_pull_request_uses_its_ci
 T13-bot-bump = ["fixture:tier-pass-bot-bump-on-r2-path-r1", "fixture:tier-pass-human-commit-on-bot-branch-r1", "fixture:tier-pass-dependency-bot", "fixture:tier-pass-human-lockfile-r1"]
 T14-revert = ["fixture:tier-pass-revert-of-config-r1", "fixture:tier-pass-revert-of-repo-r2-path-r1"]
 T15-behind-base = ["fixture:tier-pass-behind-base-r1"]
-T16-edited = ["test:tests.test_workflows.Structure.test_caller_without_edited_fails", "test:tests.test_audit.AuditPr.test_newest_suite_decides_and_every_suite_is_audited"]
+T16-edited = ["test:tests.test_workflows.Structure.test_kit_ci_without_edited_fails", "test:tests.test_workflows.Structure.test_caller_without_edited_fails", "test:tests.test_audit.AuditPr.test_newest_suite_decides_and_every_suite_is_audited"]

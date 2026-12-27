@@ -250,9 +250,20 @@ class Tags(unittest.TestCase):
         refs = [{"ref": "refs/tags/v1.1.0", "object": {"sha": V1, "type": "commit"}},
                 {"ref": "refs/tags/v1.0.0", "object": {"sha": V1, "type": "commit"}}]
         old = gh.api
-        gh.api = lambda path, **_: refs
+        gh.api = lambda path, **_: {"status": "ahead"} if "/compare/" in path else refs
         try:
             self.assertEqual(gh.release_shas(KIT), {V1: "v1.1.0"})
+        finally:
+            gh.api = old
+
+    def test_tag_off_main_is_no_release(self):
+        refs = [{"ref": "refs/tags/v1.0.0", "object": {"sha": V1, "type": "commit"}},
+                {"ref": "refs/tags/v1.1.0", "object": {"sha": V2, "type": "commit"}}]
+        status = {V1: "ahead", V2: "diverged"}
+        old = gh.api
+        gh.api = lambda path, **_: {"status": status[path.split("/compare/")[1][:40]]} if "/compare/" in path else refs
+        try:
+            self.assertEqual(gh.release_shas(KIT), {V1: "v1.0.0"})
         finally:
             gh.api = old
 

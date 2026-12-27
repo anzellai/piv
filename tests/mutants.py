@@ -68,6 +68,7 @@ MUTANTS = [
     ("audit", "runner/pivkit/audit.py", '"--squash", "--match-head-commit", head]', '"--squash"]'),
     ("audit", "runner/pivkit/audit.py", "            break\n", "            pass\n"),
     ("audit", "runner/pivkit/audit.py", 'KIT_REQUIRED = REQUIRED + ("test",)', "KIT_REQUIRED = REQUIRED"),
+    ("audit", "runner/pivkit/gh.py", '    return cmp.get("status") in ("identical", "ahead")', "    return True"),
     ("scan", "runner/pivkit/scan.py", '"--redact", ', ""),
     ("scan", "runner/pivkit/scan.py", '"--text --no-textconv --no-ext-diff --diff-merges=first-parent {base}', '"--text --no-textconv --no-ext-diff {base}'),
     ("scan", "runner/pivkit/scan.py", 'base_cfg = repo.show(tip, "osv-scanner.toml")', 'base_cfg = repo.show(head, "osv-scanner.toml")'),

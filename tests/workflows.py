@@ -69,6 +69,8 @@ def check(texts: dict | None = None) -> list[str]:
                 if any(re.match(r"^    if:", l) for l in lines):
                     problems.append(f"{rel}: job `{job}` has a job-level `if:`, so it can skip")
         if rel in CALLERS or rel.endswith("ci.yml"):
+            if "types: [opened, synchronize, reopened, edited]" not in text:
+                problems.append(f"{rel}: the caller must run on `edited`, so a new base or title is judged")
             for job, lines in jobs(text).items():
                 if not any(re.match(r"^    permissions:", l) for l in lines):
                     problems.append(f"{rel}: job `{job}` sets no permissions of its own")
@@ -82,8 +84,6 @@ def check(texts: dict | None = None) -> list[str]:
         if rel in CALLERS:
             if re.search(r"(?m)^\s+(paths|paths-ignore):", text):
                 problems.append(f"{rel}: a path filter can stop the required check from reporting")
-            if "types: [opened, synchronize, reopened, edited]" not in text:
-                problems.append(f"{rel}: the caller must run on `edited`, so a new base or title is judged")
             if "pull_request_target" in text:
                 problems.append(f"{rel}: pull_request_target is blocked by default in public repositories")
             if not re.search(r"(?m)^permissions: \{\}$", text):

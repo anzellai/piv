@@ -74,13 +74,11 @@ def new_vulns(base_report: dict | None, head_report: dict) -> list[tuple[str, st
 def _osv_scan(lock: str, cfg: str) -> dict:
     cmd = ["osv-scanner", "scan", "source", "--config", cfg, "--format", "json", "-L", lock]
     proc = subprocess.run(cmd, capture_output=True, text=True)
-    # Exit 1 means vulnerabilities found. 128 means no packages. Anything else is a failure.
+    # Exit 1 means vulnerabilities found. 128 means the file lists no packages, such as a lock
+    # file with no dependencies. A file osv cannot parse exits 127, which fails here, closed.
     if proc.returncode not in (0, 1, 128):
         raise RuntimeError(f"osv-scanner failed on {lock}: {proc.stderr.strip()[-400:]}")
-    # Fail closed. A lock file with content that osv cannot read must not pass as clean.
     if proc.returncode == 128:
-        if os.path.getsize(lock) > 0:
-            raise RuntimeError(f"osv-scanner found no packages in {os.path.basename(lock)}")
         return {}
     try:
         return json.loads(proc.stdout)

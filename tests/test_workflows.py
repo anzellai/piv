@@ -73,6 +73,9 @@ class Structure(unittest.TestCase):
     def test_caller_without_edited_fails(self):
         self.assertTrue(self.broken("templates/caller.yml", "reopened, edited]", "reopened]"))
 
+    def test_kit_ci_without_edited_fails(self):
+        self.assertTrue(self.broken(".github/workflows/ci.yml", "reopened, edited]", "reopened]"))
+
     def test_caller_job_if_fails(self):
         self.assertTrue(self.broken("templates/caller.yml", "    uses: anzellai", "    if: false\n    uses: anzellai"))
 

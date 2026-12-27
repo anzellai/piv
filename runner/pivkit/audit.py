@@ -277,6 +277,10 @@ def merge(args) -> int:
     vis = meta.get("visibility", "private")
     pr = gh.api(f"repos/{args.repo}/pulls/{args.pr}")
     problems = merge_preconditions(pr, meta.get("default_branch"))
+    for status in ("queued", "in_progress"):
+        busy = gh.api(f"repos/{args.repo}/actions/runs?head_sha={pr['head']['sha']}&status={status}")
+        if (busy or {}).get("total_count"):
+            problems.append(f"PR {args.pr} has a workflow run {status.replace('_', ' ')}. Wait for it.")
     problems += audit_pr(args.repo, pr, kit, releases, vis)
     for p in problems:
         print(f"  - {p}")

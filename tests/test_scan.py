@@ -175,6 +175,14 @@ class OsvReal(unittest.TestCase):
             packages = {f["package"] for f in found}
             self.assertEqual(packages, {"django"}, found)
 
+    def test_lock_file_with_no_dependencies_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = os.path.join(tmp, "package-lock.json")
+            with open(lock, "w") as fh:
+                fh.write('{"name": "x", "lockfileVersion": 3, "requires": true, "packages": {"": {"name": "x"}}}\n')
+            cfg = os.path.join(scan.KIT_DIR, "scan", "osv-scanner-default.toml")
+            self.assertEqual(scan._osv_scan(lock, cfg), {})
+
     def test_unreadable_lock_file_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             lock = os.path.join(tmp, "package-lock.json")

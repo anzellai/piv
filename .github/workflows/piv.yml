@@ -25,6 +25,7 @@ jobs:
     steps:
       - name: Fetch the pinned kit
         env:
+          GH_TOKEN: ${{ github.token }}
           KIT_SHA: ${{ job.workflow_sha }}
           KIT_REPO: ${{ job.workflow_repository }}
         run: |
@@ -41,6 +42,13 @@ jobs:
           git -C "$kit" -c advice.detachedHead=false checkout -q FETCH_HEAD
           test "$(git -C "$kit" rev-parse HEAD)" = "$KIT_SHA"
           git ls-remote --tags "https://github.com/$KIT_REPO" > "$RUNNER_TEMP/piv-releases"
+          # A release is a tag on a commit of the kit's main branch, never of a side branch.
+          if [ "$KIT_REPO" != "$GITHUB_REPOSITORY" ]; then
+            status="$(gh api "repos/$KIT_REPO/compare/$KIT_SHA...main" --jq .status)"
+            case "$status" in identical|ahead) ;; *)
+              echo "::error title=piv::the kit commit $KIT_SHA is not on the kit's main branch"; exit 1 ;;
+            esac
+          fi
           python3 -I -c 'import sys; assert sys.version_info >= (3, 11), sys.version'
           echo "PIV_KIT_SHA=$KIT_SHA" >> "$GITHUB_ENV"
           echo "PIV_KIT_REPOSITORY=$KIT_REPO" >> "$GITHUB_ENV"

@@ -59,8 +59,12 @@ def selected_repos(owners, topic: str) -> list[str]:
     return out
 
 
-def release_shas(kit_repository: str) -> dict:
-    """Commit SHA -> tag for every `v*` tag, with annotated tags peeled."""
+def release_shas(kit_repository: str, branch: str = "main") -> dict:
+    """Commit SHA -> tag for every `v*` tag, with annotated tags peeled.
+
+    Only a tag on a commit of the kit's main branch counts, so a tag on an unmerged branch or a
+    fork-only commit is never a release.
+    """
     out = {}
     for ref in api(f"repos/{kit_repository}/git/matching-refs/tags/v", paginate=True) or []:
         tag = ref["ref"][len("refs/tags/"):]
@@ -72,4 +76,10 @@ def release_shas(kit_repository: str) -> dict:
         # Two tags on one commit: keep the highest version.
         if sha not in out or version_key(tag) > version_key(out[sha]):
             out[sha] = tag
-    return out
+    return {sha: tag for sha, tag in out.items() if on_branch(kit_repository, sha, branch)}
+
+
+def on_branch(repo: str, sha: str, branch: str) -> bool:
+    """The commit is on the branch: the branch is the same as it, or ahead of it."""
+    cmp = api(f"repos/{repo}/compare/{sha}...{branch}", accept_404=True) or {}
+    return cmp.get("status") in ("identical", "ahead")

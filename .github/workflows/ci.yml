@@ -2,7 +2,9 @@
 # this repository with the reusable workflow from the same commit.
 name: ci
 on:
-  pull_request: {}
+  # `edited` re-runs the checks when the title, body or base branch changes.
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 permissions: {}
@@ -16,6 +18,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Consumers run the image's own python3. Prove the runner there too, then on the 3.11 floor.
+      - name: Selftest on the image's Python
+        run: python3 -I runner/piv selftest
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
