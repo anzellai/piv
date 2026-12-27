@@ -1,0 +1,8 @@
+# The repository raises the limit to 120, so a 110-character title passes.
+[[base]]
+message = "chore: start"
+files = { "piv.toml" = "[checks]\ntitle_max = 120\n" }
+[[commits]]
+message = "feat: yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+[expect]
+only = ["commit-title"]

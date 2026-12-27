@@ -1,0 +1,8 @@
+# A title limit outside 50 to 200 is a settings error.
+[[base]]
+message = "chore: start"
+files = { "piv.toml" = "[checks]\ntitle_max = 10\n" }
+[[commits]]
+message = "feat: x"
+[expect]
+fail = ["config"]

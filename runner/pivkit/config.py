@@ -31,6 +31,9 @@ HARD_R1 = (
     "**/.claude/**", "**/.agents/**", "**/.codex/**", "**/.gemini/**", "**/.cursor/**",
 )
 
+# The longest commit or pull request title, in characters. A repository may set its own.
+DEFAULT_TITLE_MAX = 100
+
 DEFAULT_R0 = ("**/*.md", "docs/**", "LICENSE", "LICENSE.*", "NOTICE")
 
 # Dependency manifests and lock files. A bot pull request that touches only these is R0.
@@ -76,6 +79,7 @@ class Config:
     plan_dir: str = "docs/plans"
     checks_off: frozenset = frozenset()
     prose: bool = False
+    title_max: int = 100
     secret_allow: tuple = DEFAULT_SECRET_ALLOW
     mail_allow: tuple = ()
     trusted: tuple = ()
@@ -139,6 +143,10 @@ def parse(text: str | None) -> Config:
     if not isinstance(prose, bool):
         raise ConfigError("checks.prose must be true or false")
     cfg.prose = prose
+    title_max = checks.get("title_max", DEFAULT_TITLE_MAX)
+    if isinstance(title_max, bool) or not isinstance(title_max, int) or not 50 <= title_max <= 200:
+        raise ConfigError("checks.title_max must be a whole number from 50 to 200")
+    cfg.title_max = title_max
     cfg.secret_allow = DEFAULT_SECRET_ALLOW + _strings(data.get("secrets", {}), "allow", "secrets")
     cfg.mail_allow = _strings(data.get("mail", {}), "allow", "mail")
     cfg.trusted = _strings(data.get("review", {}), "trusted", "review")
