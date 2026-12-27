@@ -75,7 +75,7 @@ class Context:
         return self.repo.tree(self.head)
 
     def skip_text(self, path: str) -> bool:
-        """Text checks skip excluded paths and the managed copy of the method.
+        """`scan-suppression` skips excluded paths and the managed copy of the method.
 
         `.piv/PIV.md` names scanner suppressions to explain the rule. The copy is skipped only
         while it equals the kit's own file, which `managed-files` also checks.

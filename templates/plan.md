@@ -49,3 +49,6 @@ Open items:
 ## Progress log
 
 - <yyyy-mm-dd>: <what happened>.
+
+<!-- Do not quote a scanner suppression marker literally. Describe it, or write it so it
+does not match, such as `gitleaks:[a]llow`. A literal marker fails `scan-suppression`. -->

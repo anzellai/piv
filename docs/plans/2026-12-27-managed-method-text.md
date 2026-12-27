@@ -1,4 +1,4 @@
-# Skip the managed method copy in text checks
+# Skip the managed method copy in the suppression check
 
 ## Goal
 
@@ -7,11 +7,12 @@ Let a repository adopt the kit without a false `scan-suppression` finding on `.p
 ## Discovery facts
 
 - The proof of `v0.9.0` on `anzellai/piv-spike-private` pull request 3 failed `piv / rules`.
-  One finding was "added line turns a scanner off" on `.piv/PIV.md`.
-- `PIV.md` names `gitleaks:allow` in its checks table to explain the rule. Command:
-  `grep -n gitleaks:allow PIV.md`.
+  One finding was "added line turns a scanner off" on `.piv/PIV.md`. Command:
+  `gh api repos/anzellai/piv-spike-private/check-runs/161313525439/annotations`.
+- `PIV.md` names the gitleaks allow marker in its checks table, to explain the rule. Command:
+  `grep -n 'gitleaks:[a]llow' PIV.md`.
 - Every adoption adds `.piv/PIV.md`, so every adoption would fail the same way.
-- The same text checks, `personal-mail` and `prose`, read the same added lines.
+- `personal-mail` and `prose` pass on `PIV.md` today. Only `scan-suppression` needs the skip.
 
 ## Consumers and blast radius
 
@@ -19,8 +20,17 @@ All 12 repositories that will adopt the kit. No repository has adopted it yet.
 
 ## Reversibility and rollout
 
-A revert restores the old behaviour. The fix ships as proving tag `v0.9.1`. `v1.0.0` goes on
-the same commit once the proof passes.
+A revert restores the old behaviour. Rollout:
+
+1. Merge with `piv merge`.
+2. Tag `v0.9.1` on the merge commit. The owner approved the proving and release tags.
+3. Move the pin of the scratch adoption pull request to `v0.9.1`. `PIV.md` and the templates
+   are unchanged since `v0.9.0`, so only the pin and its comment change.
+4. Post its records and rerun `piv / rules`.
+5. Tag `v1.0.0` on the same commit once the proof passes.
+
+The runner reports version 1.0.0 under the proving tag. This is accepted, because the proving
+tag and `v1.0.0` name the same commit.
 
 ## Threat model
 
@@ -28,6 +38,9 @@ the same commit once the proof passes.
    while it equals the kit's own `PIV.md` byte for byte. Any other content is judged, and
    `managed-files` reports the difference too.
 2. A repository relies on the skip for other files. Defence: the skip names one path only.
+   The exact kit text at any other path is judged.
+3. Mail addresses or prose faults reach the copy. Defence: `personal-mail` and `prose` do not
+   skip the copy.
 
 ## Spikes
 
@@ -37,6 +50,8 @@ None. The failing run on pull request 3 is the evidence.
 
 - The skip could hide a real finding in the copy. It cannot, because an equal copy holds only
   the kit's reviewed text.
+- A plan that quotes a suppression marker trips the check on its own pull request. Write the
+  marker in a form that does not match, as this plan does.
 
 ## Trade-offs with cost
 
@@ -45,17 +60,22 @@ None. The failing run on pull request 3 is the evidence.
 
 ## Slices
 
-1. `Context.skip_text` skips excluded paths and the exact managed copy. The three text checks
-   use it.
+1. `Context.skip_text` skips excluded paths and the exact managed copy. Only
+   `scan-suppression` uses it.
 
 ## Done criteria
 
 1. `python3 -I runner/piv selftest` exits 0, with the fixtures
-   `scan-suppression-pass-managed-method-copy` and `scan-suppression-fail-edited-method-copy`.
-2. The kit CI is green, with `mutants: ... 0 problem(s)`.
-3. After `v0.9.1`, `piv / rules` passes on the scratch adoption pull request once its records
-   are posted.
+   `scan-suppression-pass-managed-method-copy`, `scan-suppression-fail-edited-method-copy` and
+   `scan-suppression-fail-method-copy-other-path`.
+2. The kit CI is green. Commands: `gh pr checks 3 -R anzellai/piv --required` shows every check
+   as pass, and the `test` job log matches `mutants: [0-9]+ run, 0 problem\(s\)`.
+3. Release criterion: after `v0.9.1`, `gh pr checks 3 -R anzellai/piv-spike-private --required`
+   shows every check as pass once the records are posted.
 
 ## Progress log
 
+- 2026-12-27: design review said CHANGES (2 blockers, 3 majors, 3 minors). Final review said
+  NOT DONE, for the same plan text. This revision drops the literal marker, narrows the skip to
+  `scan-suppression`, adds the rollout steps and commands, and adds a fixture for another path.
 - 2026-12-27: plan written after the `v0.9.0` proof found the false finding.

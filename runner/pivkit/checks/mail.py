@@ -27,7 +27,7 @@ def is_personal(local: str, domain: str, allow) -> bool:
 def run(ctx):
     findings = []
     for path, lines in ctx.added_lines().items():
-        if ctx.skip_text(path):
+        if globs.match_any(path, ctx.cfg.text_exclude):
             continue
         for line_no, text in lines:
             for m in MAIL_RE.finditer(text):

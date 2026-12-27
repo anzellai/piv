@@ -2,7 +2,6 @@
 
 import re
 
-from .. import globs
 from . import Finding, check
 
 SUPPRESS_RE = re.compile(r"gitleaks:allow|osv-scanner:\s*ignore|nosec\b|noqa:\s*S\d|semgrep:\s*ignore|codeql\[", re.I)
