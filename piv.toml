@@ -1,0 +1,15 @@
+# Settings for the kit's own pull requests.
+
+[checks]
+prose = true
+
+[text]
+# Fixtures hold mail addresses, suppressions and forbidden phrases on purpose.
+exclude = [
+  "tests/fixtures/**",
+  "tests/*.py",
+  "runner/pivkit/checks/*.py",
+  # These name scanner suppressions in prose, to explain the rule.
+  "PIV.md",
+  "docs/plans/2026-12-27-piv-1-0.md",
+]
