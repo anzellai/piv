@@ -42,6 +42,7 @@ MUTANTS = [
      '"-c", "diff.external=",\n)\nDIFF_FLAGS = ("--no-renames", '),
     ("git", "runner/pivkit/gitio.py", 'DIFF_FLAGS = ("--no-renames", ', 'DIFF_FLAGS = ("-M", '),
     ("scan-suppression", CK + "suppression.py", "gitleaks:allow|", "gitleaks:never|"),
+    ("scan-suppression", "runner/pivkit/context.py", "and self.repo.show(self.head, path) == self.kit_file(\"PIV.md\")", ""),
     ("personal-mail", CK + "mail.py", "    return True\n", "    return False\n"),
     ("no-ai-attribution", CK + "attribution.py", "    return sorted({why for rx, why in PATTERNS", "    return sorted({why for rx, why in PATTERNS[:0]"),
     ("prose", CK + "prose.py", 'if ";" in line:', 'if "§" in line:'),

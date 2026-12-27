@@ -5,7 +5,11 @@ import os
 from dataclasses import dataclass, field
 
 from . import config as config_mod
+from . import globs
 from .gitio import Repo
+
+
+MANAGED_METHOD = ".piv/PIV.md"
 
 
 @dataclass
@@ -69,6 +73,16 @@ class Context:
 
     def head_tree(self) -> str:
         return self.repo.tree(self.head)
+
+    def skip_text(self, path: str) -> bool:
+        """Text checks skip excluded paths and the managed copy of the method.
+
+        `.piv/PIV.md` names scanner suppressions to explain the rule. The copy is skipped only
+        while it equals the kit's own file, which `managed-files` also checks.
+        """
+        if globs.match_any(path, self.cfg.text_exclude):
+            return True
+        return path == MANAGED_METHOD and self.repo.show(self.head, path) == self.kit_file("PIV.md")
 
     def kit_file(self, rel: str) -> bytes:
         with open(os.path.join(self.kit_dir, rel), "rb") as fh:

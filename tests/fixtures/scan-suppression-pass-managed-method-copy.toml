@@ -1,0 +1,7 @@
+# Adoption adds .piv/PIV.md, which names `gitleaks:allow` to explain the rule. The exact kit
+# copy is skipped by the text checks.
+[[commits]]
+message = "chore: adopt"
+files = { ".piv/PIV.md" = "{{KIT_FILE:PIV.md}}" }
+[expect]
+only = ["scan-suppression", "personal-mail", "prose"]

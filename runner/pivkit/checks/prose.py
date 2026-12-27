@@ -35,7 +35,7 @@ def run(ctx):
         return []
     findings = []
     for path, added in ctx.added_lines().items():
-        if not path.endswith(".md") or globs.match_any(path, ctx.cfg.text_exclude):
+        if not path.endswith(".md") or ctx.skip_text(path):
             continue
         text = (ctx.repo.show(ctx.head, path) or b"").decode(errors="replace")
         added_nos = {n for n, _ in added}
