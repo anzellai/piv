@@ -8,12 +8,15 @@ For each repository:
 - each recent commit on the default branch must come from a merged pull request, and that pull
   request's head must carry both required checks from a run of `.github/workflows/piv.yml` that
   calls exactly the kit at an allowed SHA
+
+`--pr <n>` runs the last check on one open pull request. Run it before each merge, because a
+fake caller replaces the very job that would catch it.
 """
 
 import re
 import sys
 
-from . import gh
+from . import gh, version_key
 
 REQUIRED = ("piv / rules", "piv / scan")
 ACTIONS_APP = 15368
@@ -88,6 +91,41 @@ def audit_run(repo: str, run: dict, kit: str, allowed: set) -> list[str]:
     return problems
 
 
+def allowed_pins(base_pin, head_pin, releases: dict) -> set:
+    """The base pin is allowed. A pull request may move the pin to a newer release only."""
+    allowed = {base_pin} if base_pin in releases else set()
+    if head_pin in releases and (
+        base_pin not in releases or version_key(releases[head_pin]) >= version_key(releases[base_pin])
+    ):
+        allowed.add(head_pin)
+    return allowed
+
+
+def audit_pr(repo: str, pr: dict, kit: str, releases: dict) -> list[str]:
+    """The checks on the pull request head must come from the real caller and the real kit."""
+    problems = []
+    head, base = pr["head"]["sha"], pr["base"]["sha"]
+    allowed = allowed_pins(_pin_at(repo, base, kit), _pin_at(repo, head, kit), releases)
+    runs = gh.api(f"repos/{repo}/commits/{head}/check-runs?per_page=100")["check_runs"]
+    for name in REQUIRED:
+        named = [r for r in runs if r["name"] == name]
+        if not named:
+            problems.append(f"PR {pr['number']}: no `{name}` check on head {head[:12]}")
+            continue
+        for cr in named:
+            app = (cr.get("app") or {}).get("id")
+            if app != ACTIONS_APP:
+                problems.append(f"PR {pr['number']}: `{name}` came from app {app}")
+                continue
+            suite = cr["check_suite"]["id"]
+            wf_runs = gh.api(f"repos/{repo}/actions/runs?check_suite_id={suite}")["workflow_runs"]
+            if not wf_runs:
+                problems.append(f"PR {pr['number']}: `{name}` has no workflow run")
+            for run in wf_runs:
+                problems += [f"PR {pr['number']}: `{name}` {p}" for p in audit_run(repo, run, kit, allowed)]
+    return problems
+
+
 def audit_commits(repo: str, branch: str, kit: str, releases: dict, limit: int) -> list[str]:
     problems = []
     for c in gh.api(f"repos/{repo}/commits?sha={branch}&per_page={limit}"):
@@ -96,28 +134,7 @@ def audit_commits(repo: str, branch: str, kit: str, releases: dict, limit: int) 
         if not pulls:
             problems.append(f"commit {sha[:12]} reached {branch} with no merged pull request")
             continue
-        pr = pulls[0]
-        head, base = pr["head"]["sha"], pr["base"]["sha"]
-        base_pin = _pin_at(repo, base, kit)
-        head_pin = _pin_at(repo, head, kit)
-        # The base pin is allowed. A sync pull request may move the pin to another release.
-        allowed = {p for p in (base_pin, head_pin) if p and p in releases}
-        runs = gh.api(f"repos/{repo}/commits/{head}/check-runs?per_page=100")["check_runs"]
-        for name in REQUIRED:
-            named = [r for r in runs if r["name"] == name]
-            if not named:
-                problems.append(f"PR {pr['number']}: no `{name}` check on head {head[:12]}")
-                continue
-            for cr in named:
-                if (cr.get("app") or {}).get("id") != ACTIONS_APP:
-                    problems.append(f"PR {pr['number']}: `{name}` came from app {(cr.get('app') or {}).get('id')}")
-                    continue
-                suite = cr["check_suite"]["id"]
-                wf_runs = gh.api(f"repos/{repo}/actions/runs?check_suite_id={suite}")["workflow_runs"]
-                if not wf_runs:
-                    problems.append(f"PR {pr['number']}: `{name}` has no workflow run")
-                for run in wf_runs:
-                    problems += [f"PR {pr['number']}: `{name}` {p}" for p in audit_run(repo, run, kit, allowed)]
+        problems += audit_pr(repo, pulls[0], kit, releases)
     return sorted(set(problems))
 
 
@@ -125,6 +142,16 @@ def main(args) -> int:
     gh.require_login(args.login)
     kit = args.kit_repository
     releases = gh.release_shas(kit)
+    if args.pr is not None:
+        if len(args.repo) != 1:
+            print("piv audit: --pr needs exactly one --repo")
+            return 2
+        repo = args.repo[0]
+        problems = audit_pr(repo, gh.api(f"repos/{repo}/pulls/{args.pr}"), kit, releases)
+        for p in problems:
+            print(f"  - {p}")
+        print(f"piv audit: {repo} PR {args.pr}, {len(problems)} finding(s)")
+        return 1 if problems else 0
     repos = args.repo or gh.selected_repos(args.owner, args.topic)
     total = 0
     for repo in repos:

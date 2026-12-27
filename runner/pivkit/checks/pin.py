@@ -1,5 +1,6 @@
 import re
 
+from .. import version_key
 from . import Finding, check
 from .managed import VERSION_COMMENT_RE, caller_files, pins_in
 
@@ -17,6 +18,14 @@ def run(ctx):
         # A SHA can resolve to a commit that exists only in a fork of the kit. Only a commit
         # that a `v*` tag in the kit repository points at is trusted.
         findings.append(Finding("workflow-pin", f"kit SHA {ctx.kit_sha[:12]} is not the commit of a release tag in {kit}"))
+    if not ctx.kit_self and ctx.kit_sha in ctx.release_shas:
+        # A pull request must not move the pin back to an older release.
+        new_tag = ctx.release_shas[ctx.kit_sha]
+        for path in caller_files(ctx.repo, ctx.base, kit):
+            for ref, _ in pins_in(ctx.repo.show(ctx.base, path), kit):
+                old_tag = ctx.release_shas.get(ref)
+                if old_tag and version_key(new_tag) < version_key(old_tag):
+                    findings.append(Finding("workflow-pin", f"pin moves back from {old_tag} to {new_tag}", path))
     if not ctx.kit_self:
         callers = caller_files(ctx.repo, ctx.head, kit)
         if ctx.repo.show(ctx.head, "piv.toml") is not None and not callers:

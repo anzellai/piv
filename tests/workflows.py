@@ -48,6 +48,11 @@ def check() -> list[str]:
                 continue
             if not re.search(r"@[0-9a-f]{40}$", ref) or "#" not in line:
                 problems.append(f"{rel}:{n}: `{ref}` is not pinned to a full SHA with a version comment")
+        # No job may write to the repository, so no job can push a branch or mint a tag.
+        for n, line in enumerate(text.splitlines(), 1):
+            m = re.match(r"^\s+([a-z-]+):\s*write\s*$", line)
+            if (m and m.group(1) != "security-events") or re.search(r"\bwrite-all\b", line):
+                problems.append(f"{rel}:{n}: only `security-events` may be granted write")
         if rel in REUSABLE:
             if not re.search(r"(?m)^permissions: \{\}$", text):
                 problems.append(f"{rel}: top-level `permissions: {{}}` is missing")

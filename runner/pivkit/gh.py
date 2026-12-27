@@ -30,9 +30,7 @@ def login() -> str:
     return api("user")["login"]
 
 
-def require_login(expected: str | None):
-    if expected is None:
-        return
+def require_login(expected: str):
     got = login()
     if got != expected:
         raise GhError(f"active gh account is {got}, expected {expected}. Run `gh auth switch`.")

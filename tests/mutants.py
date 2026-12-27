@@ -46,12 +46,23 @@ MUTANTS = [
     ("no-ai-attribution", CK + "attribution.py", "    return sorted({why for rx, why in PATTERNS", "    return sorted({why for rx, why in PATTERNS[:0]"),
     ("prose", CK + "prose.py", 'if ";" in line:', 'if "§" in line:'),
     ("prose", CK + "prose.py", "MAX_WORDS = 30", "MAX_WORDS = 300"),
+    ("workflow-pin", CK + "pin.py", "if old_tag and version_key(new_tag) < version_key(old_tag):", "if False:"),
+    # The rules below are proven by unit tests, so their mutants run the unit tests.
+    ("audit", "runner/pivkit/audit.py", '    if run.get("path") != CALLER:', "    if False:"),
+    ("audit", "runner/pivkit/audit.py", "    if got != want:", "    if False:"),
+    ("audit", "runner/pivkit/audit.py", ">= version_key(releases[base_pin])", ">= (-9,)"),
+    ("audit", "runner/pivkit/audit.py", "            if app != ACTIONS_APP:", "            if False:"),
+    ("audit", "runner/pivkit/audit.py", '        if r.get("bypass_actors"):', "        if False:"),
+    ("scan", "runner/pivkit/scan.py", '"--redact", ', ""),
+    ("scan", "runner/pivkit/scan.py", 'base_cfg = repo.show(base, "osv-scanner.toml")', 'base_cfg = repo.show(head, "osv-scanner.toml")'),
+    ("scan", "runner/pivkit/scan.py", 'base_cfg = repo.show(base, ".gitleaks.toml")', 'base_cfg = repo.show(head, ".gitleaks.toml")'),
 ]
+UNIT_RULES = {"audit", "scan"}
 
 
 def run_one(rule, rel, old, new) -> str | None:
     with tempfile.TemporaryDirectory(prefix="piv-mutant-") as tmp:
-        for item in ("runner", "tests", "templates", "PIV.md"):
+        for item in ("runner", "tests", "templates", "scan", "PIV.md", "README.md"):
             src = os.path.join(KIT, item)
             dst = os.path.join(tmp, item)
             (shutil.copytree if os.path.isdir(src) else shutil.copy)(src, dst)
@@ -62,8 +73,11 @@ def run_one(rule, rel, old, new) -> str | None:
             return f"mutant for {rule} does not apply once in {rel}"
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text.replace(old, new))
-        proc = subprocess.run([sys.executable, "-I", os.path.join(tmp, "runner", "piv"), "selftest"],
-                              capture_output=True, text=True)
+        if rule in UNIT_RULES:
+            cmd = [sys.executable, "-I", "-m", "unittest", "discover", "-s", "tests", "-t", "."]
+        else:
+            cmd = [sys.executable, "-I", os.path.join(tmp, "runner", "piv"), "selftest"]
+        proc = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True)
         if proc.returncode == 0:
             return f"mutant for {rule} in {rel} survived: the fixtures did not catch it"
     return None

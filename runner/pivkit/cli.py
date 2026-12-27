@@ -149,7 +149,7 @@ def main(argv) -> int:
         x.add_argument("--owner", action="append", default=[], help="user or organisation to search")
         x.add_argument("--topic", default="piv")
         x.add_argument("--repo", action="append", default=[], help="a repository, instead of the search")
-        x.add_argument("--login", help="refuse to run unless the active gh account is this one")
+        x.add_argument("--login", required=True, help="refuse to run unless the active gh account is this one")
         x.add_argument("--kit-repository", default="anzellai/piv")
         if name == "sync":
             x.add_argument("--tag", required=True, help="kit release tag, such as v1.0.0")
@@ -159,6 +159,7 @@ def main(argv) -> int:
             x.add_argument("--dry-run", action="store_true", help="show the change, push nothing")
         else:
             x.add_argument("--limit", type=int, default=20, help="recent default-branch commits per repository")
+            x.add_argument("--pr", type=int, help="check one open pull request before merge. Needs one --repo.")
         x.set_defaults(fn=lambda a, mod=name: __import__(f"pivkit.{mod}", fromlist=["main"]).main(a))
 
     args = p.parse_args(argv)

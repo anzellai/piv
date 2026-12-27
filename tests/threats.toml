@@ -1,0 +1,28 @@
+# Each threat in the plan's threat model, with the tests that prove its defence.
+# tests/test_threats.py fails when a threat has no evidence or a named test is missing.
+# Kinds: fixture (tests/fixtures/<name>.toml), test (a unittest id), file (a file in the kit).
+
+[threats]
+T1-settings = ["fixture:tier-pass-workflow-r2", "fixture:tier-pass-nested-scanner-config-r2",
+  "fixture:scan-suppression-fail-gitleaks-allow", "fixture:tracked-secrets-fail-head-allow",
+  "test:tests.test_scan.Configs.test_gitleaks_uses_kit_default_and_redacts",
+  "test:tests.test_scan.Configs.test_osv_uses_kit_default_not_head_config"]
+T2-hidden-lines = ["fixture:personal-mail-fail-hidden-by-attributes",
+  "fixture:personal-mail-fail-rename-from-excluded", "fixture:tracked-secrets-fail-rename"]
+T3-fake-caller = ["test:tests.test_audit.AuditPr.test_fake_caller_calling_a_local_workflow_fails",
+  "test:tests.test_audit.AuditPr.test_second_workflow_with_the_same_check_name_fails",
+  "test:tests.test_audit.AuditPr.test_missing_check_fails",
+  "test:tests.test_audit.AuditPr.test_check_from_another_app_fails"]
+T4-fork-sha = ["fixture:workflow-pin-fail-not-a-release",
+  "test:tests.test_audit.AuditPr.test_fork_only_sha_fails"]
+T5-head-code = ["file:tests/workflows.py", "file:tests/actionlint_filter.py"]
+T6-fake-record = ["fixture:review-record-fail-untrusted", "fixture:review-record-fail-edited"]
+T7-reused-record = ["fixture:review-record-fail-stale-tree", "fixture:review-record-fail-wrong-tier",
+  "fixture:review-record-fail-later-not-done"]
+T8-owner-token = ["file:README.md"]
+T9-leak = ["test:tests.test_scan.Configs.test_gitleaks_uses_kit_default_and_redacts",
+  "test:tests.test_scan.Sarif.test_sarif_has_no_secret_field", "fixture:personal-mail-fail-real"]
+T10-release = ["fixture:workflow-pin-fail-tag-pin", "fixture:workflow-pin-fail-downgrade",
+  "fixture:workflow-pin-fail-other-sha", "test:tests.test_audit.AuditPr.test_move_back_to_older_release_fails"]
+T11-bypass = ["test:tests.test_audit.Rulesets.test_bypass_actor_is_reported",
+  "test:tests.test_audit.Rulesets.test_missing_required_check_is_reported"]

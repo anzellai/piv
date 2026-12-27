@@ -69,10 +69,8 @@ def new_vulns(base_report: dict | None, head_report: dict) -> list[tuple[str, st
     return sorted(osv_ids(head_report) - before)
 
 
-def _osv_scan(lock: str, cfg: str | None) -> dict:
-    cmd = ["osv-scanner", "scan", "source", "--format", "json", "-L", lock]
-    if cfg:
-        cmd[3:3] = ["--config", cfg]
+def _osv_scan(lock: str, cfg: str) -> dict:
+    cmd = ["osv-scanner", "scan", "source", "--config", cfg, "--format", "json", "-L", lock]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     # Exit 1 means vulnerabilities found. 128 means no packages. Anything else is a failure.
     if proc.returncode not in (0, 1, 128):
@@ -88,11 +86,13 @@ def osv(repo: Repo, base: str, head: str, work: str) -> list[dict]:
     locks = [p for p in changed if globs.match_any(p, LOCK_FILES)]
     if not locks:
         return []
-    cfg = None
+    # Always pass a config, so no copy in the scanned tree is ever read.
+    cfg = os.path.join(work, "osv-scanner.toml")
     base_cfg = repo.show(base, "osv-scanner.toml")
     if base_cfg is not None:
-        cfg = os.path.join(work, "osv-scanner.toml")
         _write(cfg, base_cfg)
+    else:
+        shutil.copy(os.path.join(KIT_DIR, "scan", "osv-scanner-default.toml"), cfg)
     findings = []
     for path in locks:
         head_file = os.path.join(work, "head", path)
