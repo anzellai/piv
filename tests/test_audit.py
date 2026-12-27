@@ -39,7 +39,7 @@ class FakeApi:
         self.routes = {
             f"repos/{REPO}/contents/{audit.CALLER}?ref=base": caller(base_pin),
             f"repos/{REPO}/contents/{audit.CALLER}?ref=head": caller(head_pin, extra),
-            f"repos/{REPO}/commits/head/check-runs?per_page=100": [
+            f"repos/{REPO}/commits/head/check-runs?filter=latest&per_page=100": [
                 {"name": n, "app": {"id": app}, "check_suite": {"id": i}, "conclusion": conclusion}
                 for i, n in enumerate(names)
             ],
@@ -173,6 +173,69 @@ class Classic(unittest.TestCase):
 
     def test_no_protection_at_all_fails(self):
         self.assertTrue(self.audit(None))
+
+
+class KitSelf(unittest.TestCase):
+    def test_kit_pull_request_uses_its_ci_and_needs_test(self):
+        names = audit.KIT_REQUIRED
+        checks = [{"name": n, "app": {"id": audit.ACTIONS_APP}, "check_suite": {"id": 0}, "conclusion": "success"}
+                  for n in names]
+        refs = [{"path": f"{KIT}/.github/workflows/piv.yml@{'5' * 40}", "sha": "5" * 40}]
+        routes = {
+            f"repos/{KIT}/contents/{audit.CALLER}?ref=base": None,
+            f"repos/{KIT}/contents/{audit.CALLER}?ref=head": None,
+            f"repos/{KIT}/commits/head/check-runs?filter=latest&per_page=100": checks,
+            f"repos/{KIT}/actions/runs?check_suite_id=0": {"workflow_runs": [
+                {"path": audit.KIT_CI, "referenced_workflows": refs}]},
+        }
+        old = gh.api
+        gh.api = lambda path, **_: routes[path]
+        try:
+            self.assertEqual(audit.audit_pr(KIT, PR, KIT, RELEASES, "public"), [])
+            routes[f"repos/{KIT}/commits/head/check-runs?filter=latest&per_page=100"] = checks[:2]
+            problems = audit.audit_pr(KIT, PR, KIT, RELEASES, "public")
+            self.assertTrue(any("no `test` check" in p for p in problems), problems)
+        finally:
+            gh.api = old
+
+
+class Merge(unittest.TestCase):
+    def test_merge_binds_the_audited_head(self):
+        cmd = audit.merge_command(REPO, 7, "a" * 40)
+        self.assertEqual(cmd[cmd.index("--match-head-commit") + 1], "a" * 40)
+        self.assertNotIn("--admin", cmd)
+
+
+class Walk(unittest.TestCase):
+    def test_walk_stops_at_adoption(self):
+        commits = [{"sha": "c2", "parents": [{"sha": "c1"}]}, {"sha": "c1", "parents": [{"sha": "c0"}]},
+                   {"sha": "c0", "parents": []}]
+        seen = []
+        routes = {f"repos/{REPO}/commits?sha=main&per_page=20": commits,
+                  f"repos/{REPO}/contents/{audit.CALLER}?ref=c1": caller(V1),
+                  f"repos/{REPO}/contents/{audit.CALLER}?ref=c0": None}
+        for sha in ("c2", "c1", "c0"):
+            routes[f"repos/{REPO}/commits/{sha}/pulls"] = [{"merged_at": "x", "number": sha}]
+        old_api, old_pr = gh.api, audit.audit_pr
+        gh.api = lambda path, **_: routes[path]
+        audit.audit_pr = lambda repo, pr, *a: seen.append(pr["number"]) or []
+        try:
+            audit.audit_commits(REPO, "main", KIT, RELEASES, 20, "private")
+        finally:
+            gh.api, audit.audit_pr = old_api, old_pr
+        self.assertEqual(seen, ["c2", "c1"])
+
+
+class Tags(unittest.TestCase):
+    def test_two_tags_on_one_commit_keep_the_highest(self):
+        refs = [{"ref": "refs/tags/v1.1.0", "object": {"sha": V1, "type": "commit"}},
+                {"ref": "refs/tags/v1.0.0", "object": {"sha": V1, "type": "commit"}}]
+        old = gh.api
+        gh.api = lambda path, **_: refs
+        try:
+            self.assertEqual(gh.release_shas(KIT), {V1: "v1.1.0"})
+        finally:
+            gh.api = old
 
 
 if __name__ == "__main__":

@@ -127,7 +127,8 @@ def sarif(findings: list[dict]) -> dict:
 
 def main(args) -> int:
     repo = Repo(args.repo)
-    base, head = repo.rev(args.base), repo.rev(args.head)
+    head = repo.rev(args.head)
+    base = repo.merge_base(repo.rev(args.base), head)
     os.makedirs(args.work, exist_ok=True)
     findings = gitleaks(repo, base, head, args.work) + osv(repo, base, head, args.work)
     github = os.environ.get("GITHUB_ACTIONS") == "true"

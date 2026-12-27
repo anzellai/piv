@@ -3,6 +3,7 @@
 Fixture keys:
   [[base]]     commits that make the base branch: message, files, author_email
   [[commits]]  commits on the pull request branch
+  [[main_after]] commits on the base branch after the pull request branched
   [pr]         title, body, author, number
   [[comments]] author, association, body
   releases     lines of `git ls-remote --tags` output
@@ -24,7 +25,7 @@ import tomllib
 from . import config as config_mod
 from . import context as context_mod
 from .checks import REGISTRY, Finding, load_all
-from .cli import KIT_DIR, load_releases, run_checks
+from .cli import KIT_DIR, load_releases, resolve_base, run_checks
 from .gitio import Repo
 
 FIXTURES = os.path.join(KIT_DIR, "tests", "fixtures")
@@ -110,6 +111,15 @@ def run_fixture(path: str):
         for c in spec.get("commits") or []:
             b.commit(c)
         repo = Repo(root)
+        if spec.get("main_after"):
+            # The base branch moves on after the pull request branched. Check out the old base,
+            # commit there, and judge from the merge base, as `piv check` does.
+            head_sha = repo.rev("HEAD")
+            _git(root, "checkout", "-q", "--detach", b.base)
+            for c in spec["main_after"]:
+                b.commit(c)
+            _git(root, "checkout", "-q", head_sha)
+            b.base = resolve_base(repo, b.shas[-1], head_sha)
         head_tree = repo.tree("HEAD")
         try:
             cfg = config_mod.load(repo, b.base)

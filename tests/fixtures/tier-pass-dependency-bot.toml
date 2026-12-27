@@ -1,4 +1,5 @@
 [[commits]]
+author_email = "49699333+dependabot[bot]@users.noreply.github.com"
 message = "chore(deps): bump serde"
 files = { "Cargo.lock" = "v2\n" }
 [pr]

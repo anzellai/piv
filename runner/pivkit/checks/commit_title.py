@@ -8,9 +8,14 @@ GIT_REVERT_RE = re.compile(r'^Revert ".+"$')
 MAX_LEN = 72
 
 
+SQUASH_SUFFIX_RE = re.compile(r" \(#\d+\)$")
+
+
 def problem(title: str) -> str | None:
     if GIT_REVERT_RE.match(title):
         return None
+    # A squash merge adds ` (#123)` to the pull request title. It does not count.
+    title = SQUASH_SUFFIX_RE.sub("", title)
     if len(title) > MAX_LEN:
         return f"title is {len(title)} characters, the limit is {MAX_LEN}"
     if not TITLE_RE.match(title):

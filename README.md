@@ -72,21 +72,18 @@ The audit is read-only. For each selected repository it reports:
 - a recent default-branch commit with no merged pull request,
 - a merged pull request whose checks did not come from the kit at an allowed SHA.
 
-Run the same check on one open pull request before you merge it:
-
-```sh
-python3 -I runner/piv audit --login <you> --repo <owner>/<name> --pr <n>
-```
-
-Or merge with `piv merge`, which runs that check and squash-merges only when it finds nothing:
+Merge every pull request with `piv merge`. It runs the same check on that one pull request
+and squash-merges only when it finds nothing. It merges only the head it checked.
 
 ```sh
 python3 -I runner/piv merge --login <you> --repo <owner>/<name> --pr <n>
 ```
 
+`piv audit --pr <n>` runs the same check without merging.
+
 It exits 1 when a required check came from another workflow, another app, or a kit SHA that
 is not an allowed release. A pull request may move the pin only to a newer release.
-`--login` is required for `sync` and `audit`. Each refuses to run under any other account.
+`--login` is required for `sync`, `audit` and `merge`. Each refuses to run under any other account.
 
 ## Check your terms before a push
 

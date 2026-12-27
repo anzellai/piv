@@ -54,7 +54,7 @@ class KitSettings(unittest.TestCase):
         import tomllib
         with open(os.path.join(KIT, "piv.toml"), "rb") as fh:
             r2 = tomllib.load(fh)["tier"]["r2"]
-        for path in ("runner/**", "scan/**", "templates/**", "prompts/**", "PIV.md"):
+        for path in ("runner/**", "scan/**", "templates/**", "prompts/**", "tests/**", "PIV.md"):
             self.assertIn(path, r2)
 
 

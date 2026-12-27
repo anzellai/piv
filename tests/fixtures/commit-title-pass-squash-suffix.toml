@@ -1,0 +1,5 @@
+# A 72-character title gains ` (#123)` when it is squash-merged. The suffix does not count.
+[[commits]]
+message = "feat(runner): add a long title that is exactly seventy-two characters ok (#123)"
+[expect]
+only = ["commit-title"]

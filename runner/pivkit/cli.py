@@ -61,6 +61,11 @@ def load_releases(path):
     return out
 
 
+def resolve_base(repo, base_tip: str, head: str) -> str:
+    """Judge the pull request from its fork point, not from the moving tip of its base."""
+    return repo.merge_base(base_tip, head)
+
+
 def run_checks(ctx, only=None):
     load_all()
     findings = []
@@ -80,8 +85,8 @@ def cmd_check(args) -> int:
     summary = os.environ.get("GITHUB_STEP_SUMMARY") if github else None
     repo = Repo(args.repo)
     try:
-        base = repo.rev(args.base)
         head = repo.rev(args.head)
+        base = resolve_base(repo, repo.rev(args.base), head)
     except GitError as exc:
         print(f"piv: {exc}", file=sys.stderr)
         return 2

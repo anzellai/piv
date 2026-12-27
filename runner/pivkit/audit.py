@@ -21,6 +21,9 @@ import sys
 from . import gh, version_key
 
 REQUIRED = ("piv / rules", "piv / scan")
+# The kit calls its own workflow locally from its CI, and adds its own test job.
+KIT_CI = ".github/workflows/ci.yml"
+KIT_REQUIRED = REQUIRED + ("test",)
 ACTIONS_APP = 15368
 CALLER = ".github/workflows/piv.yml"
 
@@ -95,15 +98,18 @@ def audit_fork_policy(repo: str, visibility: str) -> list[str]:
 
 def audit_run(repo: str, run: dict, kit: str, allowed: set) -> list[str]:
     problems = []
-    if run.get("path") != CALLER:
-        problems.append(f"check came from `{run.get('path')}`, not {CALLER}")
+    kit_self = repo == kit
+    path = KIT_CI if kit_self else CALLER
+    if run.get("path") != path:
+        problems.append(f"check came from `{run.get('path')}`, not {path}")
     refs = run.get("referenced_workflows") or []
     want = {f"{kit}/.github/workflows/piv.yml"}
     got = {r["path"].split("@", 1)[0] for r in refs}
     if got != want:
         problems.append(f"run calls {sorted(got) or 'nothing'}, not exactly the kit")
     for r in refs:
-        if r["path"].startswith(kit + "/") and r.get("sha") not in allowed:
+        # The kit runs its own head, so any SHA of the kit's own workflow is its own.
+        if not kit_self and r["path"].startswith(kit + "/") and r.get("sha") not in allowed:
             problems.append(f"run calls the kit at {str(r.get('sha'))[:12]}, which is not an allowed SHA")
     return problems
 
@@ -147,10 +153,12 @@ def audit_caller(repo: str, head: str, kit: str, releases: dict, visibility: str
 def audit_pr(repo: str, pr: dict, kit: str, releases: dict, visibility: str) -> list[str]:
     """The checks on the pull request head must come from the real caller and the real kit."""
     head, base = pr["head"]["sha"], pr["base"]["sha"]
-    problems = [f"PR {pr['number']}: {p}" for p in audit_caller(repo, head, kit, releases, visibility)]
+    kit_self = repo == kit
+    problems = [] if kit_self else [
+        f"PR {pr['number']}: {p}" for p in audit_caller(repo, head, kit, releases, visibility)]
     allowed = allowed_pins(_pin_at(repo, base, kit), _pin_at(repo, head, kit), releases)
-    runs = gh.api(f"repos/{repo}/commits/{head}/check-runs?per_page=100", paginate=True)
-    for name in REQUIRED:
+    runs = gh.api(f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100", paginate=True)
+    for name in (KIT_REQUIRED if kit_self else REQUIRED):
         named = [r for r in runs if r["name"] == name]
         if not named:
             problems.append(f"PR {pr['number']}: no `{name}` check on head {head[:12]}")
@@ -164,6 +172,8 @@ def audit_pr(repo: str, pr: dict, kit: str, releases: dict, visibility: str) -> 
                 continue
             if cr.get("conclusion") != "success":
                 problems.append(f"PR {pr['number']}: `{name}` concluded {cr.get('conclusion') or 'nothing yet'}")
+            if name not in REQUIRED:
+                continue  # The kit's `test` job is a plain job, not a call of the kit.
             suite = cr["check_suite"]["id"]
             wf_runs = gh.api(f"repos/{repo}/actions/runs?check_suite_id={suite}")["workflow_runs"]
             if not wf_runs:
@@ -183,6 +193,10 @@ def audit_commits(repo: str, branch: str, kit: str, releases: dict, limit: int, 
             continue
         for pr in pulls:
             problems += audit_pr(repo, pr, kit, releases, visibility)
+        # Stop at adoption. A commit whose parent had no caller came before the kit.
+        parents = c.get("parents") or []
+        if repo != kit and (not parents or _pin_at(repo, parents[0]["sha"], kit) is None):
+            break
     return sorted(set(problems))
 
 
@@ -219,6 +233,11 @@ def main(args) -> int:
     return 1 if total else 0
 
 
+def merge_command(repo: str, number: int, head: str) -> list[str]:
+    """Merge only the head that was audited. A push after the audit makes GitHub refuse."""
+    return ["gh", "pr", "merge", str(number), "--repo", repo, "--squash", "--match-head-commit", head]
+
+
 def merge(args) -> int:
     """`piv merge`: run `audit --pr`, then squash-merge only when it finds nothing.
 
@@ -228,13 +247,13 @@ def merge(args) -> int:
     kit = args.kit_repository
     releases = gh.release_shas(kit)
     vis = gh.api(f"repos/{args.repo}").get("visibility", "private")
-    problems = audit_pr(args.repo, gh.api(f"repos/{args.repo}/pulls/{args.pr}"), kit, releases, vis)
+    pr = gh.api(f"repos/{args.repo}/pulls/{args.pr}")
+    problems = audit_pr(args.repo, pr, kit, releases, vis)
     for p in problems:
         print(f"  - {p}")
     if problems:
         print(f"piv merge: {args.repo} PR {args.pr} not merged, {len(problems)} finding(s)")
         return 1
-    proc = subprocess.run(["gh", "pr", "merge", str(args.pr), "--repo", args.repo, "--squash"],
-                          capture_output=True, text=True)
+    proc = subprocess.run(merge_command(args.repo, args.pr, pr["head"]["sha"]), capture_output=True, text=True)
     print(proc.stdout.strip() or proc.stderr.strip())
     return proc.returncode

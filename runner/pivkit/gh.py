@@ -3,6 +3,8 @@
 import json
 import subprocess
 
+from . import version_key
+
 
 class GhError(RuntimeError):
     pass
@@ -61,5 +63,7 @@ def release_shas(kit_repository: str) -> dict:
         while obj["type"] == "tag":
             obj = api(f"repos/{kit_repository}/git/tags/{sha}")["object"]
             sha = obj["sha"]
-        out[sha] = tag
+        # Two tags on one commit: keep the highest version.
+        if sha not in out or version_key(tag) > version_key(out[sha]):
+            out[sha] = tag
     return out

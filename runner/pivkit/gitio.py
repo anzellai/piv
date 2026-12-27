@@ -114,6 +114,11 @@ class Repo:
             result.append(Commit(sha, tuple(parents.split()), message.rstrip("\n"), email))
         return result
 
+    def merge_base(self, a: str, b: str) -> str:
+        """The fork point of a pull request. Diffs start here, so a branch that is behind its
+        base does not show the base's newer changes in reverse."""
+        return self._run("merge-base", a, b).decode().strip()
+
     def is_ancestor(self, a: str, b: str) -> bool:
         proc = subprocess.run(["git", "-C", self.path, *SAFE_GIT, "merge-base", "--is-ancestor", a, b], capture_output=True)
         return proc.returncode == 0

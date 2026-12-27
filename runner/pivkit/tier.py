@@ -39,8 +39,13 @@ def from_paths(paths, cfg: Config) -> TierResult:
     return TierResult(top, f"{NAMES[top]} from {worst[0]}", per_path)
 
 
-def is_dependency_bump(paths, author: str | None) -> bool:
-    if author not in DEPENDENCY_BOTS or not paths:
+def bot_only(author: str | None, commits) -> bool:
+    """The pull request is from a bot, and every commit in it was authored by a bot."""
+    return author in DEPENDENCY_BOTS and bool(commits) and all("[bot]@" in c.author_email for c in commits)
+
+
+def is_dependency_bump(paths, author: str | None, commits=()) -> bool:
+    if not bot_only(author, commits) or not paths:
         return False
     return all(globs.match_any(p, DEPENDENCY_FILES) for p in paths)
 
@@ -55,7 +60,7 @@ def _normalise_action_pins(text: bytes, kit_repository: str) -> bytes:
 
 def is_action_bump(ctx) -> bool:
     """A bot pull request that only moves action pins in workflow files. Kit pins never count."""
-    if ctx.pr.author not in DEPENDENCY_BOTS:
+    if not bot_only(ctx.pr.author, ctx.commits()):
         return False
     changes = ctx.changes()
     if not changes:

@@ -34,11 +34,15 @@ def jobs(text: str) -> dict[str, list[str]]:
     return out
 
 
-def check() -> list[str]:
+def check(texts: dict | None = None) -> list[str]:
+    """Check the kit files. `texts` maps a path to replacement text, for tests."""
     problems = []
     for rel in ALL:
-        with open(os.path.join(KIT, rel), encoding="utf-8") as fh:
-            text = fh.read()
+        if texts and rel in texts:
+            text = texts[rel]
+        else:
+            with open(os.path.join(KIT, rel), encoding="utf-8") as fh:
+                text = fh.read()
         for n, line in enumerate(text.splitlines(), 1):
             m = SHA_USES.match(line)
             if not m:
