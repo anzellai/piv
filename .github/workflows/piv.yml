@@ -1,0 +1,178 @@
+# PIV checks. One reusable workflow with two jobs. Call it from a job named `piv`, so the
+# checks report as `piv / rules` and `piv / scan`.
+#
+# Safety:
+# - The runner comes from this kit at `job.workflow_sha`, checked out outside the workspace.
+# - It runs with `python3 -I`. The repository under review is read with git only. No script
+#   from the repository runs.
+# - Settings and scanner configs come from the base commit.
+# - There are no inputs. A caller cannot relax the rules.
+# - There is no job `if:` and no path filter, so both checks always report.
+# - gitleaks judges the commits in base..head only, with `--redact`.
+# - osv-scanner judges changed lock files and reports findings that are new at head.
+# - SARIF goes to code scanning on public repositories only. The public caller grants
+#   `security-events: write`.
+# - This file sets no permissions. Its jobs get exactly what the caller job grants. A
+#   `permissions: {}` here would narrow every job to metadata only, and private callers
+#   would then fail to check out.
+name: piv
+on:
+  workflow_call: {}
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch the pinned kit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIT_SHA: ${{ job.workflow_sha }}
+          KIT_REPO: ${{ job.workflow_repository }}
+        run: |
+          set -eu
+          if ! printf '%s' "$KIT_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error title=piv::job.workflow_sha is empty or not a full SHA"; exit 1
+          fi
+          if ! printf '%s' "$KIT_REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+            echo "::error title=piv::job.workflow_repository is empty"; exit 1
+          fi
+          kit="$RUNNER_TEMP/piv-kit"
+          git init -q "$kit"
+          git -C "$kit" fetch -q --depth 1 "https://github.com/$KIT_REPO" "$KIT_SHA"
+          git -C "$kit" -c advice.detachedHead=false checkout -q FETCH_HEAD
+          test "$(git -C "$kit" rev-parse HEAD)" = "$KIT_SHA"
+          git ls-remote --tags "https://github.com/$KIT_REPO" > "$RUNNER_TEMP/piv-releases"
+          # A release is a tag on a commit of the kit's main branch, never of a side branch.
+          if [ "$KIT_REPO" != "$GITHUB_REPOSITORY" ]; then
+            status="$(gh api "repos/$KIT_REPO/compare/$KIT_SHA...main" --jq .status)"
+            case "$status" in identical|ahead) ;; *)
+              echo "::error title=piv::the kit commit $KIT_SHA is not on the kit's main branch"; exit 1 ;;
+            esac
+          fi
+          python3 -I -c 'import sys; assert sys.version_info >= (3, 11), sys.version'
+          echo "PIV_KIT_SHA=$KIT_SHA" >> "$GITHUB_ENV"
+          echo "PIV_KIT_REPOSITORY=$KIT_REPO" >> "$GITHUB_ENV"
+      - name: Check out the repository as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: subject
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Read the pull request and its review records
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          # The title, body and base are read now, not from the event. A rerun or an edit then
+          # judges what the pull request says today.
+          if [ -n "$PR" ]; then
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$PR/comments" > "$RUNNER_TEMP/piv-comments.json"
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '{pull_request: .}' > "$RUNNER_TEMP/piv-event.json"
+          else
+            echo '[]' > "$RUNNER_TEMP/piv-comments.json"
+            echo '{}' > "$RUNNER_TEMP/piv-event.json"
+          fi
+      - name: Run the rules
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then BASE="$HEAD"; fi
+          # A rerun keeps the event's old base. Judge against the base branch the pull request
+          # names now, as that branch is now.
+          BASE_REF="$(python3 -I -c 'import json,sys; print(((json.load(open(sys.argv[1])).get("pull_request") or {}).get("base") or {}).get("ref") or "")' "$RUNNER_TEMP/piv-event.json")"
+          if [ -n "$BASE_REF" ]; then
+            BASE="$(git -C subject rev-parse --verify "refs/remotes/origin/$BASE_REF^{commit}")"
+          fi
+          self=""
+          if [ "$PIV_KIT_REPOSITORY" = "$GITHUB_REPOSITORY" ]; then self="--kit-self"; fi
+          python3 -I "$RUNNER_TEMP/piv-kit/runner/piv" check $self \
+            --repo subject --base "$BASE" --head "$HEAD" \
+            --event "$RUNNER_TEMP/piv-event.json" \
+            --comments "$RUNNER_TEMP/piv-comments.json" \
+            --releases "$RUNNER_TEMP/piv-releases"
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      OSV_VERSION: 2.8.1
+      OSV_SHA256: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
+    steps:
+      - name: Fetch the pinned kit
+        env:
+          KIT_SHA: ${{ job.workflow_sha }}
+          KIT_REPO: ${{ job.workflow_repository }}
+        run: |
+          set -eu
+          if ! printf '%s' "$KIT_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error title=piv::job.workflow_sha is empty or not a full SHA"; exit 1
+          fi
+          if ! printf '%s' "$KIT_REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+            echo "::error title=piv::job.workflow_repository is empty"; exit 1
+          fi
+          kit="$RUNNER_TEMP/piv-kit"
+          git init -q "$kit"
+          git -C "$kit" fetch -q --depth 1 "https://github.com/$KIT_REPO" "$KIT_SHA"
+          git -C "$kit" -c advice.detachedHead=false checkout -q FETCH_HEAD
+          test "$(git -C "$kit" rev-parse HEAD)" = "$KIT_SHA"
+      - name: Install scanners
+        run: |
+          set -eu
+          bin="$RUNNER_TEMP/piv-bin"; mkdir -p "$bin"; cd "$RUNNER_TEMP"
+          curl -fsSLo gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256  gitleaks.tgz" | sha256sum -c -
+          tar -xzf gitleaks.tgz -C "$bin" gitleaks
+          curl -fsSLo "$bin/osv-scanner" "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
+          echo "$OSV_SHA256  $bin/osv-scanner" | sha256sum -c -
+          chmod +x "$bin/osv-scanner"
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Check out the repository as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: subject
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Check Python
+        run: python3 -I -c 'import sys; assert sys.version_info >= (3, 11), sys.version'
+      - name: Read the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          if [ -n "$PR" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '{pull_request: .}' > "$RUNNER_TEMP/piv-event.json"
+          else
+            echo '{}' > "$RUNNER_TEMP/piv-event.json"
+          fi
+      - name: Scan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then BASE="$HEAD"; fi
+          # A rerun keeps the event's old base. Judge against the base branch the pull request
+          # names now, as that branch is now.
+          BASE_REF="$(python3 -I -c 'import json,sys; print(((json.load(open(sys.argv[1])).get("pull_request") or {}).get("base") or {}).get("ref") or "")' "$RUNNER_TEMP/piv-event.json")"
+          if [ -n "$BASE_REF" ]; then
+            BASE="$(git -C subject rev-parse --verify "refs/remotes/origin/$BASE_REF^{commit}")"
+          fi
+          python3 -I "$RUNNER_TEMP/piv-kit/runner/piv" scan \
+            --repo subject --base "$BASE" --head "$HEAD" \
+            --work "$RUNNER_TEMP/piv-scan" --sarif "$GITHUB_WORKSPACE/piv-scan.sarif"
+      # The verdict comes from the scan step. A refused upload, such as from a fork pull
+      # request with a read-only token, must not turn the check red.
+      - name: Upload SARIF
+        if: ${{ always() && !github.event.repository.private && hashFiles('piv-scan.sarif') != '' }}
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: piv-scan.sarif
+          category: piv-scan

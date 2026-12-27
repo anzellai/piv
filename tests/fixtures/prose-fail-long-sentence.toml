@@ -1,0 +1,8 @@
+[[base]]
+message = "chore: start"
+files = { "piv.toml" = "[checks]\nprose = true\n" }
+[[commits]]
+files = { "docs/a.md" = "This sentence goes on and on with many words that keep adding up\nacross two lines until it passes the limit of thirty words that the rule allows for one sentence in a doc.\n" }
+[expect]
+only = ["prose"]
+fail = ["prose"]

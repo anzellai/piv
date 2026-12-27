@@ -1,0 +1,9 @@
+[[commits]]
+message = "fix: ok"
+files = { "src/a.txt" = "a\n" }
+[pr]
+title = "fix: ok"
+body = "Session: https://claude.ai/code/session_abc123"
+[expect]
+only = ["no-ai-attribution"]
+fail = ["no-ai-attribution"]

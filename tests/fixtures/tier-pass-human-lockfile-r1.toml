@@ -1,0 +1,10 @@
+# The same change by a human is R1.
+[[commits]]
+message = "chore(deps): bump serde"
+files = { "Cargo.lock" = "v2\n" }
+[pr]
+title = "chore(deps): bump serde"
+author = "someone"
+[expect]
+tier = "R1"
+only = ["tier"]

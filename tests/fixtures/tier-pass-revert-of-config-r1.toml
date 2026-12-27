@@ -1,0 +1,15 @@
+# Reverting a commit that tightened the gitleaks config stays at least R1.
+[[base]]
+message = "chore: start"
+files = { ".gitleaks.toml" = "[extend]\nuseDefault = true\n" }
+[[base]]
+message = "chore: tighten gitleaks"
+files = { ".gitleaks.toml" = "[extend]\nuseDefault = true\n\n[[rules]]\nid = \"x\"\nregex = \"secret-[0-9]+\"\n" }
+[[commits]]
+revert = 1
+[pr]
+title = "revert: tighten gitleaks"
+[expect]
+only = ["tier"]
+tier = "R1"
+reason = "exact revert of an R2 path"

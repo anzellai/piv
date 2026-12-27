@@ -1,0 +1,5 @@
+[[commits]]
+files = { ".github/workflows/other.yml" = "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v5\n" }
+[expect]
+only = ["workflow-pin"]
+fail = ["workflow-pin"]

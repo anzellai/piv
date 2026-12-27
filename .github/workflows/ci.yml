@@ -1,0 +1,73 @@
+# Kit CI. Tests run the code in this pull request, as any CI does. The rules job reviews
+# this repository with the reusable workflow from the same commit.
+name: ci
+on:
+  # `edited` re-runs the checks when the title, body or base branch changes.
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Consumers run the image's own python3. Prove the runner there too, then on the 3.11 floor.
+      - name: Selftest on the image's Python
+        run: python3 -I runner/piv selftest
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install the scanners for the scan tests
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          OSV_VERSION: 2.8.1
+          OSV_SHA256: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
+        run: |
+          set -eu
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -fsSLo gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256  gitleaks.tgz" | sha256sum -c -
+          tar -xzf gitleaks.tgz -C "$bin" gitleaks
+          rm gitleaks.tgz
+          curl -fsSLo "$bin/osv-scanner" "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
+          echo "$OSV_SHA256  $bin/osv-scanner" | sha256sum -c -
+          chmod +x "$bin/osv-scanner"
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Selftest
+        run: python3 -I runner/piv selftest -v
+      - name: Mutants
+        env:
+          PIV_REQUIRE_SCANNERS: "1"
+        run: python3 -I tests/mutants.py
+      - name: Workflow structure
+        run: python3 -I tests/workflows.py
+      - name: Unit tests
+        env:
+          PIV_REQUIRE_SCANNERS: "1"
+        run: python3 -I -m unittest discover -s tests -p 'test_*.py' -t .
+      - name: actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -eu
+          curl -fsSLo al.tgz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  al.tgz" | sha256sum -c -
+          tar -xzf al.tgz actionlint
+          python3 -I tests/actionlint_filter.py ./actionlint
+  piv:
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      security-events: write
+    uses: ./.github/workflows/piv.yml

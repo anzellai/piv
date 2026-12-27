@@ -1,0 +1,7 @@
+[[base]]
+message = "chore: start"
+files = { "piv.toml" = "[checks]\nprose = true\n" }
+[[commits]]
+files = { "docs/a.md" = "# Title\n\nThe tool reads the base commit. It never runs code.\n\n```\na; b — c\n```\n" }
+[expect]
+only = ["prose"]

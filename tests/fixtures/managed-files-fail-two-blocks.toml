@@ -1,0 +1,9 @@
+# Two blocks, each equal to the kit block. Only one block is allowed.
+[[base]]
+message = "chore: adopt"
+files = { "piv.toml" = "", ".piv/PIV.md" = "{{KIT_FILE:PIV.md}}", "AGENTS.md" = "<!-- piv:begin -->\n{{KIT_FILE:templates/agents-block.md}}<!-- piv:end -->\n", ".github/workflows/piv.yml" = "{{CALLER:private}}" }
+[[commits]]
+files = { "AGENTS.md" = "<!-- piv:begin -->\n{{KIT_FILE:templates/agents-block.md}}<!-- piv:end -->\n<!-- piv:begin -->\n{{KIT_FILE:templates/agents-block.md}}<!-- piv:end -->\n" }
+[expect]
+only = ["managed-files"]
+fail = ["managed-files"]

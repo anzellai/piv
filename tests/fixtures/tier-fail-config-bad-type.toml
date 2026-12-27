@@ -1,0 +1,8 @@
+# A bad base config fails the run. This fixture checks the parse error path.
+[[base]]
+message = "chore: start"
+files = { "piv.toml" = "[tier]\nr0 = \"docs\"\n" }
+[[commits]]
+files = { "src/a.rs" = "x\n" }
+[expect]
+fail = ["config"]

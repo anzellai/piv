@@ -1,0 +1,14 @@
+[[base]]
+message = "chore: start"
+files = { ".github/workflows/ci.yml" = "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 # v5.0.0\n" }
+[[commits]]
+author_email = "49699333+dependabot[bot]@users.noreply.github.com"
+message = "chore(deps): bump actions/checkout"
+files = { ".github/workflows/ci.yml" = "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@89abcdef0123456789abcdef0123456789abcdef # v5.1.0\n" }
+[pr]
+title = "chore(deps): bump actions/checkout"
+author = "dependabot[bot]"
+[expect]
+tier = "R1"
+reason = "action pin bump"
+only = ["tier"]

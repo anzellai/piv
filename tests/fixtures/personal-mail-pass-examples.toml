@@ -1,0 +1,4 @@
+[[commits]]
+files = { "src/a.txt" = "a@example.com 1+me@users.noreply.github.com git@github.com:x/y\n" }
+[expect]
+only = ["personal-mail"]

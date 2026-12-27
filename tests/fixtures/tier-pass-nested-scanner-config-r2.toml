@@ -1,0 +1,5 @@
+[[commits]]
+files = { "src/deep/.gitleaksignore" = "abc\n", "web/osv-scanner.toml" = "x = 1\n" }
+[expect]
+tier = "R2"
+only = ["tier"]

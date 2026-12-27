@@ -1,0 +1,7 @@
+[[commits]]
+message = "docs: x"
+files = { "README.md" = "x\n" }
+[pr]
+title = "docs: x"
+[expect]
+only = ["review-record"]

@@ -1,0 +1,8 @@
+[[commits]]
+message = "feat: x"
+files = { "src/a.rs" = "x\n" }
+[pr]
+title = "feat: x"
+[expect]
+only = ["review-record"]
+fail = ["review-record"]

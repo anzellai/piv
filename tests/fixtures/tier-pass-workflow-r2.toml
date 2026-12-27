@@ -1,0 +1,6 @@
+[[commits]]
+message = "ci: x"
+files = { ".github/workflows/x.yml" = "on: push\n" }
+[expect]
+tier = "R2"
+only = ["tier"]

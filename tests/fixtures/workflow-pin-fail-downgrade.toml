@@ -1,0 +1,11 @@
+# The base pins v1.1.0. The pull request moves the pin back to v1.0.0.
+releases = ["{{KIT_SHA}}\trefs/tags/v1.0.0", "2222222222222222222222222222222222222222\trefs/tags/v1.1.0"]
+[[base]]
+message = "chore: adopt"
+files = { ".github/workflows/piv.yml" = "jobs:\n  piv:\n    uses: anzellai/piv/.github/workflows/piv.yml@2222222222222222222222222222222222222222 # v1.1.0\n" }
+[[commits]]
+message = "chore: pin piv"
+files = { ".github/workflows/piv.yml" = "{{CALLER:private}}" }
+[expect]
+only = ["workflow-pin"]
+fail = ["workflow-pin"]

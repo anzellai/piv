@@ -1,0 +1,14 @@
+# A person pushed a commit onto a bot branch. It is no longer a bot-only bump.
+[[commits]]
+message = "chore(deps): bump serde"
+author_email = "49699333+dependabot[bot]@users.noreply.github.com"
+files = { "Cargo.lock" = "v2\n" }
+[[commits]]
+message = "chore(deps): bump serde again"
+files = { "package.json" = "{}\n" }
+[pr]
+title = "chore(deps): bump serde"
+author = "dependabot[bot]"
+[expect]
+only = ["tier"]
+tier = "R1"
