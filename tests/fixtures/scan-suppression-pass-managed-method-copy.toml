@@ -1,0 +1,7 @@
+# Adoption adds .piv/PIV.md, which names the gitleaks allow marker to explain the rule. The
+# exact kit copy is skipped by `scan-suppression`.
+[[commits]]
+message = "chore: adopt"
+files = { ".piv/PIV.md" = "{{KIT_FILE:PIV.md}}" }
+[expect]
+only = ["scan-suppression"]

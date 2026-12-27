@@ -1,0 +1,7 @@
+# The exact kit method at another path is not skipped. Only `.piv/PIV.md` is.
+[[commits]]
+message = "docs: copy the method"
+files = { "docs/PIV.md" = "{{KIT_FILE:PIV.md}}" }
+[expect]
+only = ["scan-suppression"]
+fail = ["scan-suppression"]
