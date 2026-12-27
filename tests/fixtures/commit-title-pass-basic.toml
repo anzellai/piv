@@ -1,0 +1,7 @@
+[[commits]]
+message = "fix(parser): handle tabs"
+files = { "src/a.txt" = "a\n" }
+[pr]
+title = "fix(parser): handle tabs"
+[expect]
+only = ["commit-title"]

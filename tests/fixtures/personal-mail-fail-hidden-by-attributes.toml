@@ -1,0 +1,6 @@
+# The pull request marks the file as binary for diff. The runner ignores .gitattributes.
+[[commits]]
+files = { ".gitattributes" = "cfg.txt -diff\n", "cfg.txt" = "owner: someone@gmail.com\n" }
+[expect]
+only = ["personal-mail"]
+fail = ["personal-mail"]

@@ -1,0 +1,5 @@
+[[commits]]
+message = "Revert \"feat: a change whose title is long enough to go past the seventy two character limit\""
+files = { "src/a.txt" = "a\n" }
+[expect]
+only = ["commit-title"]

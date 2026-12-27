@@ -1,0 +1,10 @@
+# The base config marks .github as R0. Hard R2 paths still win.
+[[base]]
+message = "chore: start"
+files = { "piv.toml" = "[tier]\nr0 = [\".github/**\"]\n" }
+[[commits]]
+message = "ci: x"
+files = { ".github/workflows/x.yml" = "on: push\n" }
+[expect]
+tier = "R2"
+only = ["tier"]

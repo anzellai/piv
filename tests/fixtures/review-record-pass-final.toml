@@ -1,0 +1,9 @@
+[[commits]]
+message = "feat: x"
+files = { "src/a.rs" = "x\n" }
+[pr]
+title = "feat: x"
+[[comments]]
+body = "```\npiv-review: final\nverdict: DONE\ntree: {{HEAD_TREE}}\ntier: R1\n```\n"
+[expect]
+only = ["review-record"]

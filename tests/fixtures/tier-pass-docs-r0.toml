@@ -1,0 +1,7 @@
+[[commits]]
+message = "docs: fix typo"
+files = { "docs/guide.md" = "hi\n", "README.md" = "hello\n" }
+[pr]
+title = "docs: fix typo"
+[expect]
+tier = "R0"

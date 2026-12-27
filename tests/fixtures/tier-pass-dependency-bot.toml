@@ -1,0 +1,9 @@
+[[commits]]
+message = "chore(deps): bump serde"
+files = { "Cargo.lock" = "v2\n" }
+[pr]
+title = "chore(deps): bump serde"
+author = "dependabot[bot]"
+[expect]
+tier = "R0"
+reason = "dependency bump"

@@ -1,0 +1,10 @@
+releases = []
+# The pin matches the running kit, but no release tag points at it. It may be a fork commit.
+[[base]]
+message = "chore: adopt"
+files = { "piv.toml" = "", ".github/workflows/piv.yml" = "jobs:\n  piv:\n    uses: anzellai/piv/.github/workflows/piv.yml@{{KIT_SHA}} # v1.0.0\n" }
+[[commits]]
+files = { "src/a.rs" = "x\n" }
+[expect]
+only = ["workflow-pin"]
+fail = ["workflow-pin"]

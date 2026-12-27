@@ -1,0 +1,88 @@
+"""Break each rule once on purpose. The selftest must fail for every mutant.
+
+Run: python3 -I tests/mutants.py
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CK = "runner/pivkit/checks/"
+
+# (rule, file, original text, broken text). One or more per check.
+MUTANTS = [
+    ("tier", "runner/pivkit/tier.py", "    top = max(per_path.values())", "    top = min(per_path.values())"),
+    ("tier", "runner/pivkit/config.py", '    ".github/**",\n', ""),
+    ("tier", CK + "tier_check.py", "    if ctx.kit_sha not in ctx.release_shas:\n        return False\n", ""),
+    ("config", "runner/pivkit/config.py", "    raw = repo.show(base, CONFIG_PATH)", "    raw = repo.show(\"HEAD\", CONFIG_PATH)"),
+    ("commit-title", CK + "commit_title.py", "MAX_LEN = 72", "MAX_LEN = 720"),
+    ("commit-title", CK + "commit_title.py", "    if ctx.pr.number is not None:\n        p = problem(ctx.pr.title)", "    if False:\n        p = problem(ctx.pr.title)"),
+    ("managed-files", CK + "managed.py", "    elif piv != ctx.kit_file(\"PIV.md\"):", "    elif False:"),
+    ("managed-files", CK + "managed.py", "    if begins != 1 or ends != 1:", "    if begins > 9:"),
+    ("workflow-pin", CK + "pin.py", '    if not SHA_RE.match(ctx.kit_sha or ""):', "    if False:"),
+    ("workflow-pin", CK + "pin.py", "                elif ref != ctx.kit_sha:", "                elif False:"),
+    ("workflow-pin", CK + "pin.py", '            if "@" not in ref or not SHA_RE.match(', '            if False and not SHA_RE.match('),
+    ("workflow-pin", CK + "pin.py", "    if not ctx.kit_self and ctx.kit_sha not in ctx.release_shas:", "    if False:"),
+    ("tier", "runner/pivkit/tier.py", "        if _normalise_action_pins(base, ctx.cfg.kit_repository) != _normalise_action_pins(", "        if False and _normalise_action_pins(base, ctx.cfg.kit_repository) != _normalise_action_pins("),
+    ("tier", "runner/pivkit/tier.py", '(?!" + kit + rb"/)', '(?:)'),
+    ("plan", CK + "plan.py", "    want = R2_SECTIONS if tier >= tier_mod.R2 else R1_SECTIONS", "    want = R1_SECTIONS"),
+    ("plan", CK + "plan.py", "    if not paths:\n        return [Finding(", "    if False:\n        return [Finding("),
+    ("review-record", CK + "review.py", '    return rec.get("tree") == ctx.head_tree() and', '    return True or'),
+    ("review-record", CK + "review.py", "    if comment.edited:\n        return False\n", ""),
+    ("review-record", CK + "review.py", "    return comment.association in TRUSTED_ASSOCIATIONS or", "    return True or"),
+    ("review-record", CK + "review.py", "    last = matching[-1]", "    last = matching[0]"),
+    ("review-record", CK + "review.py", "        findings += _judge(ctx, \"design\", _bound_design)\n", ""),
+    ("tracked-secrets", CK + "secrets.py", '        if ch.status not in ("A", "R", "C"):', '        if ch.status not in ("M",):'),
+    # Both defences against a repository's own .gitattributes go at once. Each alone is enough.
+    ("git", "runner/pivkit/gitio.py",
+     '"-c", "diff.external=", "--attr-source=" + EMPTY_TREE,\n)\nDIFF_FLAGS = ("--no-renames", "--text", ',
+     '"-c", "diff.external=",\n)\nDIFF_FLAGS = ("--no-renames", '),
+    ("git", "runner/pivkit/gitio.py", 'DIFF_FLAGS = ("--no-renames", ', 'DIFF_FLAGS = ("-M", '),
+    ("scan-suppression", CK + "suppression.py", "gitleaks:allow|", "gitleaks:never|"),
+    ("personal-mail", CK + "mail.py", "    return True\n", "    return False\n"),
+    ("no-ai-attribution", CK + "attribution.py", "    return sorted({why for rx, why in PATTERNS", "    return sorted({why for rx, why in PATTERNS[:0]"),
+    ("prose", CK + "prose.py", 'if ";" in line:', 'if "§" in line:'),
+    ("prose", CK + "prose.py", "MAX_WORDS = 30", "MAX_WORDS = 300"),
+]
+
+
+def run_one(rule, rel, old, new) -> str | None:
+    with tempfile.TemporaryDirectory(prefix="piv-mutant-") as tmp:
+        for item in ("runner", "tests", "templates", "PIV.md"):
+            src = os.path.join(KIT, item)
+            dst = os.path.join(tmp, item)
+            (shutil.copytree if os.path.isdir(src) else shutil.copy)(src, dst)
+        path = os.path.join(tmp, rel)
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        if text.count(old) != 1:
+            return f"mutant for {rule} does not apply once in {rel}"
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text.replace(old, new))
+        proc = subprocess.run([sys.executable, "-I", os.path.join(tmp, "runner", "piv"), "selftest"],
+                              capture_output=True, text=True)
+        if proc.returncode == 0:
+            return f"mutant for {rule} in {rel} survived: the fixtures did not catch it"
+    return None
+
+
+def main() -> int:
+    from_checks = {"tier", "commit-title", "managed-files", "workflow-pin", "plan", "review-record",
+                   "tracked-secrets", "scan-suppression", "personal-mail", "no-ai-attribution", "prose"}
+    covered = {m[0] for m in MUTANTS}
+    problems = [f"no mutant for check {c}" for c in sorted(from_checks - covered)]
+    for m in MUTANTS:
+        err = run_one(*m)
+        if err:
+            problems.append(err)
+    for p in problems:
+        print(p)
+    print(f"mutants: {len(MUTANTS)} run, {len(problems)} problem(s)")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

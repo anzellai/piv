@@ -1,0 +1,5 @@
+[[commits]]
+files = { "src/a.py" = "token = load()  # gitleaks:allow\n" }
+[expect]
+only = ["scan-suppression"]
+fail = ["scan-suppression"]

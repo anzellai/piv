@@ -1,0 +1,7 @@
+# job.workflow_sha came back empty. The run must fail, never pass by default.
+kit_sha = ""
+[[commits]]
+files = { "src/a.rs" = "x\n" }
+[expect]
+only = ["workflow-pin"]
+fail = ["workflow-pin"]

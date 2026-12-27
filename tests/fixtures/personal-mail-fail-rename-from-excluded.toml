@@ -1,0 +1,9 @@
+# A file moves out of an excluded folder. Renames are off, so its lines count as added.
+[[base]]
+message = "chore: start"
+files = { "piv.toml" = "[text]\nexclude = [\"tests/fixtures/**\"]\n", "tests/fixtures/f.txt" = "owner: someone@gmail.com\n" }
+[[commits]]
+files = { "tests/fixtures/f.txt" = "__DELETE__", "docs.txt" = "owner: someone@gmail.com\n" }
+[expect]
+only = ["personal-mail"]
+fail = ["personal-mail"]

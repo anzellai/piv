@@ -1,0 +1,6 @@
+[[commits]]
+message = "fix: ok\n\nCo-Authored-By: Claude <noreply@anthropic.com>"
+files = { "src/a.txt" = "a\n" }
+[expect]
+only = ["no-ai-attribution"]
+fail = ["no-ai-attribution"]

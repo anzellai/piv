@@ -1,0 +1,5 @@
+[[commits]]
+files = { "src/a.txt" = "contact: someone@gmail.com\n" }
+[expect]
+only = ["personal-mail"]
+fail = ["personal-mail"]
