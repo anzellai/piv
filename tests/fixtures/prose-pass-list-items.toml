@@ -1,0 +1,7 @@
+[[base]]
+message = "chore: start"
+files = { "piv.toml" = "[checks]\nprose = true\n" }
+[[commits]]
+files = { "docs/a.md" = "Steps:\n\n- read the layout, the real CI job names, the settings and the API behaviour\n- record the command that proves each fact, so a reviewer can run it again later\n- mark each assumption you could not prove as an open item, and say what it blocks\n" }
+[expect]
+only = ["prose"]

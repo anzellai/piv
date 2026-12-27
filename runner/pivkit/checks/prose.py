@@ -9,6 +9,7 @@ MAX_WORDS = 30
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 LINK_TARGET_RE = re.compile(r"\]\([^)]*\)")
 SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
+LIST_ITEM_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+")
 
 
 def prose_lines(text: str):
@@ -47,11 +48,8 @@ def run(ctx):
                 findings.append(Finding("prose", "semicolon. Split the sentence.", path, n))
         # Sentence length, per paragraph that holds an added line.
         para, para_lines = [], []
-        for n, line in list(lines.items()) + [(None, "")]:
-            if n is not None and line.strip() and not line.lstrip().startswith("#"):
-                para.append(clean(line.strip().lstrip("-*0123456789. ")))
-                para_lines.append(n)
-                continue
+
+        def flush():
             if para and added_nos & set(para_lines):
                 for sentence in SENTENCE_END_RE.split(" ".join(para)):
                     words = len(sentence.split())
@@ -59,5 +57,18 @@ def run(ctx):
                         findings.append(Finding(
                             "prose", f"sentence of {words} words. The limit is {MAX_WORDS}.", path, para_lines[0],
                         ))
-            para, para_lines = [], []
+
+        for n, line in list(lines.items()) + [(None, "")]:
+            text_line = line.strip()
+            if n is None or not text_line or text_line.startswith("#"):
+                flush()
+                para, para_lines = [], []
+                continue
+            if LIST_ITEM_RE.match(text_line):
+                # Each list item is its own paragraph. Items often have no full stop.
+                flush()
+                para, para_lines = [], []
+                text_line = LIST_ITEM_RE.sub("", text_line, count=1)
+            para.append(clean(text_line))
+            para_lines.append(n)
     return findings
