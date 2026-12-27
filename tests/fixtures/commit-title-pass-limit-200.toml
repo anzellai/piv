@@ -1,0 +1,8 @@
+# title_max = 200 is the edge of the range, and a title of exactly 200 passes.
+[[base]]
+message = "chore: start"
+files = { "piv.toml" = "[checks]\ntitle_max = 200\n" }
+[[commits]]
+message = "feat: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+[expect]
+only = ["commit-title"]

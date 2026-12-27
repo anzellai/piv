@@ -1,0 +1,7 @@
+# The pull request raises its own limit. Settings come from the base, so the limit stays 100.
+[[commits]]
+message = "feat: rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+files = { "piv.toml" = "[checks]\ntitle_max = 200\n" }
+[expect]
+only = ["commit-title"]
+fail = ["commit-title"]

@@ -6,6 +6,7 @@ r2 = ["runner/**", "scan/**", "templates/**", "prompts/**", "tests/**", "PIV.md"
 
 [checks]
 prose = true
+title_max = 72
 
 [text]
 # Fixtures hold mail addresses, suppressions and forbidden phrases on purpose.
