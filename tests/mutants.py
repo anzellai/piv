@@ -59,7 +59,8 @@ MUTANTS = [
     # The rules below are proven by unit tests, so their mutants run the unit tests.
     ("audit", "runner/pivkit/audit.py", '    if run.get("path") != path:', "    if False:"),
     ("audit", "runner/pivkit/audit.py", "    if _file(repo, CALLER, head) != want:", "    if False:"),
-    ("audit", "runner/pivkit/audit.py", "        if len(named) > 1:", "        if False:"),
+    ("audit", "runner/pivkit/audit.py", "        latest = named[-1]", "        latest = named[0]"),
+    ("audit", "runner/pivkit/audit.py", '    if (pr.get("base") or {}).get("ref") != default_branch:', "    if False:"),
     ("audit", "runner/pivkit/audit.py", "    if got != want:", "    if False:"),
     ("audit", "runner/pivkit/audit.py", ">= version_key(releases[base_pin])", ">= (-9,)"),
     ("audit", "runner/pivkit/audit.py", "            if app != ACTIONS_APP:", "            if False:"),

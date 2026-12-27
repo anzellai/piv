@@ -60,7 +60,9 @@ MAIL_SAFE_DOMAINS = (
 MAIL_SAFE_SUFFIXES = (".example", ".test", ".invalid", ".localhost", ".local")
 
 # COLLABORATOR is left out on purpose. It includes read-only collaborators.
-TRUSTED_ASSOCIATIONS = ("OWNER", "MEMBER")
+# Only the owner, by association. MEMBER includes read-only organisation members, so an
+# organisation lists its reviewers by login in `[review] trusted`.
+TRUSTED_ASSOCIATIONS = ("OWNER",)
 
 
 class ConfigError(ValueError):

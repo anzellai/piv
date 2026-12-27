@@ -84,9 +84,22 @@ class AuditPr(unittest.TestCase):
         problems = self.check(FakeApi(extra=extra))
         self.assertTrue(any("differs from the caller template" in p for p in problems), problems)
 
-    def test_two_runs_with_one_required_name_fail(self):
-        problems = self.check(FakeApi(names=("piv / rules", "piv / rules", "piv / scan")))
-        self.assertTrue(any("2 check runs are named `piv / rules`" in p for p in problems), problems)
+    def test_newest_suite_decides_and_every_suite_is_audited(self):
+        api = FakeApi(names=("piv / rules", "piv / rules", "piv / scan"))
+        runs = api.routes[f"repos/{REPO}/commits/head/check-runs?filter=all&per_page=100"]
+        for i, r in enumerate(runs):
+            r["id"] = 10 + i
+        old = gh.api
+        gh.api = api
+        try:
+            self.assertEqual(audit.audit_pr(REPO, PR, KIT, RELEASES, "private"), [])
+            runs[1]["conclusion"] = "failure"  # the newest suite of `piv / rules` failed
+            problems = audit.audit_pr(REPO, PR, KIT, RELEASES, "private")
+            self.assertTrue(any("`piv / rules` concluded failure" in p for p in problems), problems)
+            runs[1]["conclusion"], runs[0]["conclusion"] = "success", "failure"  # an older suite failed
+            self.assertEqual(audit.audit_pr(REPO, PR, KIT, RELEASES, "private"), [])
+        finally:
+            gh.api = old
 
     def test_failed_conclusion_fails(self):
         problems = self.check(FakeApi(conclusion="failure"))
@@ -200,6 +213,12 @@ class KitSelf(unittest.TestCase):
 
 
 class Merge(unittest.TestCase):
+    def test_merge_needs_an_open_pull_request_on_the_default_branch(self):
+        ok = {"number": 7, "state": "open", "base": {"ref": "main"}}
+        self.assertEqual(audit.merge_preconditions(ok, "main"), [])
+        self.assertTrue(audit.merge_preconditions(dict(ok, state="closed"), "main"))
+        self.assertTrue(audit.merge_preconditions(dict(ok, base={"ref": "x"}), "main"))
+
     def test_merge_binds_the_audited_head(self):
         cmd = audit.merge_command(REPO, 7, "a" * 40)
         self.assertEqual(cmd[cmd.index("--match-head-commit") + 1], "a" * 40)

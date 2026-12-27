@@ -114,6 +114,10 @@ class Repo:
             result.append(Commit(sha, tuple(parents.split()), message.rstrip("\n"), email))
         return result
 
+    def blob(self, blob_id: str) -> bytes | None:
+        proc = subprocess.run(["git", "-C", self.path, *SAFE_GIT, "cat-file", "blob", blob_id], capture_output=True)
+        return proc.stdout if proc.returncode == 0 else None
+
     def merge_base(self, a: str, b: str) -> str:
         """The fork point of a pull request. Diffs start here, so a branch that is behind its
         base does not show the base's newer changes in reverse."""

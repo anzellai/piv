@@ -86,7 +86,7 @@ def audit_rulesets(repo: str, visibility: str, branch: str = "main") -> list[str
 
 def audit_bypasses(repo: str) -> list[str]:
     try:
-        suites = gh.api(f"repos/{repo}/rulesets/rule-suites?rule_suite_result=bypass&time_period=month",
+        suites = gh.api(f"repos/{repo}/rulesets/rule-suites?rule_suite_result=bypass&time_period=quarter",
                         paginate=True, accept_404=True) or []
     except gh.Forbidden:
         return []
@@ -164,27 +164,27 @@ def audit_pr(repo: str, pr: dict, kit: str, releases: dict, visibility: str) -> 
     allowed = allowed_pins(_pin_at(repo, base, kit), _pin_at(repo, head, kit), releases)
     runs = gh.api(f"repos/{repo}/commits/{head}/check-runs?filter=all&per_page=100", paginate=True)
     for name in (KIT_REQUIRED if kit_self else REQUIRED):
-        # A rerun adds a run to the same check suite. Keep the newest run per suite, so only
-        # a second suite, that is a second workflow run, counts as a duplicate.
+        # Each workflow run is its own check suite. A rerun adds a run to a suite. An edit or a
+        # reopen adds a suite. Every suite's newest run must come from the real caller and kit.
+        # The newest run of all decides the verdict.
         newest = {}
         for r in runs:
             if r["name"] == name:
                 suite = r["check_suite"]["id"]
                 if suite not in newest or r.get("id", 0) > newest[suite].get("id", 0):
                     newest[suite] = r
-        named = list(newest.values())
+        named = sorted(newest.values(), key=lambda r: r.get("id", 0))
         if not named:
             problems.append(f"PR {pr['number']}: no `{name}` check on head {head[:12]}")
             continue
-        if len(named) > 1:
-            problems.append(f"PR {pr['number']}: {len(named)} check runs are named `{name}`, not one")
+        latest = named[-1]
+        if latest.get("conclusion") != "success":
+            problems.append(f"PR {pr['number']}: `{name}` concluded {latest.get('conclusion') or 'nothing yet'}")
         for cr in named:
             app = (cr.get("app") or {}).get("id")
             if app != ACTIONS_APP:
                 problems.append(f"PR {pr['number']}: `{name}` came from app {app}")
                 continue
-            if cr.get("conclusion") != "success":
-                problems.append(f"PR {pr['number']}: `{name}` concluded {cr.get('conclusion') or 'nothing yet'}")
             suite = cr["check_suite"]["id"]
             wf_runs = gh.api(f"repos/{repo}/actions/runs?check_suite_id={suite}")["workflow_runs"]
             if not wf_runs:
@@ -251,6 +251,15 @@ def main(args) -> int:
     return 1 if total else 0
 
 
+def merge_preconditions(pr: dict, default_branch: str | None) -> list[str]:
+    problems = []
+    if pr.get("state") != "open":
+        problems.append(f"PR {pr.get('number')} is {pr.get('state')}, not open")
+    if (pr.get("base") or {}).get("ref") != default_branch:
+        problems.append(f"PR {pr.get('number')} targets {(pr.get('base') or {}).get('ref')}, not {default_branch}")
+    return problems
+
+
 def merge_command(repo: str, number: int, head: str) -> list[str]:
     """Merge only the head that was audited. A push after the audit makes GitHub refuse."""
     return ["gh", "pr", "merge", str(number), "--repo", repo, "--squash", "--match-head-commit", head]
@@ -264,9 +273,11 @@ def merge(args) -> int:
     gh.require_login(args.login)
     kit = args.kit_repository
     releases = gh.release_shas(kit)
-    vis = gh.api(f"repos/{args.repo}").get("visibility", "private")
+    meta = gh.api(f"repos/{args.repo}")
+    vis = meta.get("visibility", "private")
     pr = gh.api(f"repos/{args.repo}/pulls/{args.pr}")
-    problems = audit_pr(args.repo, pr, kit, releases, vis)
+    problems = merge_preconditions(pr, meta.get("default_branch"))
+    problems += audit_pr(args.repo, pr, kit, releases, vis)
     for p in problems:
         print(f"  - {p}")
     if problems:

@@ -146,7 +146,10 @@ Rules for records:
 - A design record binds a plan blob. Get it with `git rev-parse HEAD:docs/plans/<file>.md`.
   The blob must exist at the base or in the pull request.
 - The record's tier must equal the tier the runner computes.
-- Only an owner or organisation member counts, or an author named in `review.trusted`.
+- Only the owner counts, or an author named in `review.trusted`. An organisation names its
+  reviewers there, because a member may be read-only.
+- A design record holds while the plan above its `## Progress log` is unchanged. A new
+  log line keeps it. Any other edit to the plan needs a new design record.
 - An edited comment never counts. Post a new one.
 - The latest matching record wins. A later NOT DONE cancels an earlier DONE.
 - After you post a record, re-run the `piv / rules` job. Comments do not start it.

@@ -77,10 +77,15 @@ def _osv_scan(lock: str, cfg: str) -> dict:
     # Exit 1 means vulnerabilities found. 128 means no packages. Anything else is a failure.
     if proc.returncode not in (0, 1, 128):
         raise RuntimeError(f"osv-scanner failed on {lock}: {proc.stderr.strip()[-400:]}")
-    try:
-        return json.loads(proc.stdout or "{}")
-    except json.JSONDecodeError:
+    # Fail closed. A lock file with content that osv cannot read must not pass as clean.
+    if proc.returncode == 128:
+        if os.path.getsize(lock) > 0:
+            raise RuntimeError(f"osv-scanner found no packages in {os.path.basename(lock)}")
         return {}
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"osv-scanner output for {os.path.basename(lock)} is not JSON") from exc
 
 
 def osv(repo: Repo, base: str, head: str, work: str, tip: str | None = None) -> list[dict]:

@@ -51,34 +51,39 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Read review records
+      - name: Read the pull request and its review records
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -eu
+          # The title, body and base are read now, not from the event. A rerun or an edit then
+          # judges what the pull request says today.
           if [ -n "$PR" ]; then
             gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$PR/comments" > "$RUNNER_TEMP/piv-comments.json"
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '{pull_request: .}' > "$RUNNER_TEMP/piv-event.json"
           else
             echo '[]' > "$RUNNER_TEMP/piv-comments.json"
+            echo '{}' > "$RUNNER_TEMP/piv-event.json"
           fi
       - name: Run the rules
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          BASE_REF: ${{ github.base_ref }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -eu
           if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then BASE="$HEAD"; fi
-          # A rerun keeps the event's old base SHA. Judge against the base branch as it is now.
-          if [ -n "$BASE_REF" ] && tip="$(git -C subject rev-parse -q --verify "refs/remotes/origin/$BASE_REF^{commit}")"; then
-            BASE="$tip"
+          # A rerun keeps the event's old base. Judge against the base branch the pull request
+          # names now, as that branch is now.
+          BASE_REF="$(python3 -I -c 'import json,sys; print(((json.load(open(sys.argv[1])).get("pull_request") or {}).get("base") or {}).get("ref") or "")' "$RUNNER_TEMP/piv-event.json")"
+          if [ -n "$BASE_REF" ]; then
+            BASE="$(git -C subject rev-parse --verify "refs/remotes/origin/$BASE_REF^{commit}")"
           fi
           self=""
           if [ "$PIV_KIT_REPOSITORY" = "$GITHUB_REPOSITORY" ]; then self="--kit-self"; fi
           python3 -I "$RUNNER_TEMP/piv-kit/runner/piv" check $self \
             --repo subject --base "$BASE" --head "$HEAD" \
-            --event "$GITHUB_EVENT_PATH" \
+            --event "$RUNNER_TEMP/piv-event.json" \
             --comments "$RUNNER_TEMP/piv-comments.json" \
             --releases "$RUNNER_TEMP/piv-releases"
   scan:
@@ -98,6 +103,9 @@ jobs:
           set -eu
           if ! printf '%s' "$KIT_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
             echo "::error title=piv::job.workflow_sha is empty or not a full SHA"; exit 1
+          fi
+          if ! printf '%s' "$KIT_REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'; then
+            echo "::error title=piv::job.workflow_repository is empty"; exit 1
           fi
           kit="$RUNNER_TEMP/piv-kit"
           git init -q "$kit"
@@ -124,17 +132,29 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Check Python
         run: python3 -I -c 'import sys; assert sys.version_info >= (3, 11), sys.version'
+      - name: Read the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          if [ -n "$PR" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '{pull_request: .}' > "$RUNNER_TEMP/piv-event.json"
+          else
+            echo '{}' > "$RUNNER_TEMP/piv-event.json"
+          fi
       - name: Scan
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          BASE_REF: ${{ github.base_ref }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -eu
           if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then BASE="$HEAD"; fi
-          # A rerun keeps the event's old base SHA. Judge against the base branch as it is now.
-          if [ -n "$BASE_REF" ] && tip="$(git -C subject rev-parse -q --verify "refs/remotes/origin/$BASE_REF^{commit}")"; then
-            BASE="$tip"
+          # A rerun keeps the event's old base. Judge against the base branch the pull request
+          # names now, as that branch is now.
+          BASE_REF="$(python3 -I -c 'import json,sys; print(((json.load(open(sys.argv[1])).get("pull_request") or {}).get("base") or {}).get("ref") or "")' "$RUNNER_TEMP/piv-event.json")"
+          if [ -n "$BASE_REF" ]; then
+            BASE="$(git -C subject rev-parse --verify "refs/remotes/origin/$BASE_REF^{commit}")"
           fi
           python3 -I "$RUNNER_TEMP/piv-kit/runner/piv" scan \
             --repo subject --base "$BASE" --head "$HEAD" \

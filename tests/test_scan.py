@@ -152,5 +152,38 @@ class GitleaksAttributes(unittest.TestCase):
             self.assertEqual(len(found), 1, found)
 
 
+@unittest.skipUnless(shutil.which("osv-scanner") or os.environ.get("PIV_REQUIRE_SCANNERS") == "1",
+                     "osv-scanner is not installed")
+class OsvReal(unittest.TestCase):
+    """The real osv-scanner reports a vulnerability that is new at head, and only that one."""
+
+    def test_old_finding_stays_quiet_and_new_one_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, work = os.path.join(tmp, "repo"), os.path.join(tmp, "work")
+            os.makedirs(work)
+            git(tmp, "init", "-q", "-b", "main", root)
+            with open(os.path.join(root, "requirements.txt"), "w") as fh:
+                fh.write("requests==2.19.0\n")
+            git(root, "add", "-A")
+            git(root, "commit", "-q", "-m", "chore: start")
+            base = git(root, "rev-parse", "HEAD")
+            with open(os.path.join(root, "requirements.txt"), "w") as fh:
+                fh.write("requests==2.19.0\ndjango==3.2.0\n")
+            git(root, "add", "-A")
+            git(root, "commit", "-q", "-m", "chore: add django")
+            found = scan.osv(Repo(root), base, git(root, "rev-parse", "HEAD"), work)
+            packages = {f["package"] for f in found}
+            self.assertEqual(packages, {"django"}, found)
+
+    def test_unreadable_lock_file_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = os.path.join(tmp, "package-lock.json")
+            with open(lock, "w") as fh:
+                fh.write("this is not a lock file\n")
+            cfg = os.path.join(scan.KIT_DIR, "scan", "osv-scanner-default.toml")
+            with self.assertRaises(RuntimeError):
+                scan._osv_scan(lock, cfg)
+
+
 if __name__ == "__main__":
     unittest.main()

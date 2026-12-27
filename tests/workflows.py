@@ -82,6 +82,8 @@ def check(texts: dict | None = None) -> list[str]:
         if rel in CALLERS:
             if re.search(r"(?m)^\s+(paths|paths-ignore):", text):
                 problems.append(f"{rel}: a path filter can stop the required check from reporting")
+            if "types: [opened, synchronize, reopened, edited]" not in text:
+                problems.append(f"{rel}: the caller must run on `edited`, so a new base or title is judged")
             if "pull_request_target" in text:
                 problems.append(f"{rel}: pull_request_target is blocked by default in public repositories")
             if not re.search(r"(?m)^permissions: \{\}$", text):

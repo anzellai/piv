@@ -2,7 +2,9 @@
 # Required check names: `piv / rules` and `piv / scan`.
 name: piv
 on:
-  pull_request: {}
+  # `edited` re-runs the checks when the title, body or base branch changes.
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 permissions: {}

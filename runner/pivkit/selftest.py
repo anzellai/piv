@@ -11,7 +11,7 @@ Fixture keys:
   [expect]     tier, reason, fail (checks that must report), only (checks to run)
 
 A file value of "__DELETE__" removes the file. Strings may hold placeholders:
-{{KIT_SHA}}, {{HEAD_TREE}}, {{BASE_SHA}}, {{COMMIT:n}}, {{BLOB:path}}, {{KIT_FILE:path}},
+{{KIT_SHA}}, {{HEAD_TREE}}, {{BASE_SHA}}, {{COMMIT:n}}, {{COMMIT_BLOB:n:path}}, {{BLOB:path}}, {{KIT_FILE:path}},
 {{CALLER:any}} (the caller template with the kit SHA and v1.0.0), {{CALLER_TAG:tag}}.
 """
 
@@ -69,6 +69,9 @@ class Builder:
                 return self.base
             if key.startswith("COMMIT:"):
                 return self.shas[int(key.split(":")[1])]
+            if key.startswith("COMMIT_BLOB:"):
+                n, path = key[12:].split(":", 1)
+                return _git(self.root, "rev-parse", f"{self.shas[int(n)]}:{path}")
             if key.startswith("BLOB:"):
                 return _git(self.root, "rev-parse", "HEAD:" + key[5:])
             if key.startswith("CALLER_TAG:"):

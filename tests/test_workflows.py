@@ -50,7 +50,8 @@ class Structure(unittest.TestCase):
 
 
     def test_caller_path_filter_fails(self):
-        self.assertTrue(self.broken("templates/caller.yml", "  pull_request: {}\n", "  pull_request:\n    paths: [src/**]\n"))
+        self.assertTrue(self.broken("templates/caller.yml", "    types: [opened, synchronize, reopened, edited]\n",
+                                    "    types: [opened, synchronize, reopened, edited]\n    paths: [src/**]\n"))
 
     def test_reusable_trigger_filter_fails(self):
         self.assertTrue(self.broken(".github/workflows/piv.yml", "  workflow_call: {}\n",
@@ -61,13 +62,16 @@ class Structure(unittest.TestCase):
                                     "  workflow_call:\n    inputs:\n      x:\n        type: string\n"))
 
     def test_pull_request_target_fails(self):
-        self.assertTrue(self.broken("templates/caller.yml", "  pull_request: {}\n", "  pull_request_target: {}\n"))
+        self.assertTrue(self.broken("templates/caller.yml", "  pull_request:\n", "  pull_request_target:\n"))
 
     def test_caller_top_level_permissions_missing_fails(self):
         self.assertTrue(self.broken("templates/caller.yml", "permissions: {}\njobs:", "jobs:"))
 
     def test_kit_grant_missing_fails(self):
         self.assertTrue(self.broken("templates/caller.yml", "      issues: read\n", ""))
+
+    def test_caller_without_edited_fails(self):
+        self.assertTrue(self.broken("templates/caller.yml", "reopened, edited]", "reopened]"))
 
     def test_caller_job_if_fails(self):
         self.assertTrue(self.broken("templates/caller.yml", "    uses: anzellai", "    if: false\n    uses: anzellai"))

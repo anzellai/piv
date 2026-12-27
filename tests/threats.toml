@@ -13,11 +13,12 @@ T2-hidden-lines = ["test:tests.test_scan.GitleaksAttributes.test_lines_added_in_
   "test:tests.test_scan.GitleaksAttributes.test_diff_attribute_does_not_hide_a_secret",
   "fixture:personal-mail-fail-hidden-by-attributes",
   "fixture:personal-mail-fail-rename-from-excluded", "fixture:tracked-secrets-fail-rename"]
-T3-fake-caller = ["test:tests.test_audit.Reruns.test_a_rerun_in_one_suite_is_not_a_duplicate",
+T3-fake-caller = ["test:tests.test_audit.Merge.test_merge_needs_an_open_pull_request_on_the_default_branch",
+  "test:tests.test_audit.Reruns.test_a_rerun_in_one_suite_is_not_a_duplicate",
   "test:tests.test_audit.Merge.test_merge_binds_the_audited_head",
   "test:tests.test_audit.AuditPr.test_failed_conclusion_fails",
   "test:tests.test_audit.AuditPr.test_extra_job_in_the_real_caller_fails",
-  "test:tests.test_audit.AuditPr.test_two_runs_with_one_required_name_fail",
+  "test:tests.test_audit.AuditPr.test_newest_suite_decides_and_every_suite_is_audited",
   "fixture:managed-files-fail-fake-job-in-caller",
   "test:tests.test_audit.AuditPr.test_fake_caller_calling_a_local_workflow_fails",
   "test:tests.test_audit.AuditPr.test_second_workflow_with_the_same_check_name_fails",
@@ -27,10 +28,13 @@ T4-fork-sha = ["fixture:workflow-pin-fail-not-a-release",
   "test:tests.test_audit.AuditPr.test_fork_only_sha_fails"]
 T5-head-code = ["test:tests.test_prompts.RunnerSafety.test_runner_is_isolated_and_outside_the_workspace", "file:tests/workflows.py"]
 T6-fake-record = ["fixture:review-record-fail-untrusted", "fixture:review-record-fail-edited"]
-T7-reused-record = ["fixture:review-record-fail-design-other-plan", "fixture:review-record-fail-stale-tree", "fixture:review-record-fail-wrong-tier",
+T7-reused-record = ["fixture:review-record-fail-design-plan-changed", "fixture:review-record-pass-design-log-line-added",
+  "fixture:review-record-fail-design-other-plan", "fixture:review-record-fail-stale-tree", "fixture:review-record-fail-wrong-tier",
   "fixture:review-record-fail-later-not-done"]
 T8-owner-token = ["test:tests.test_prompts.Docs.test_readme_states_the_owner_token_limit"]
-T9-leak = ["test:tests.test_scan.Configs.test_gitleaks_uses_kit_default_and_redacts",
+T9-leak = ["test:tests.test_scan.OsvReal.test_unreadable_lock_file_fails_closed",
+  "test:tests.test_scan.OsvReal.test_old_finding_stays_quiet_and_new_one_is_reported",
+  "test:tests.test_scan.Configs.test_gitleaks_uses_kit_default_and_redacts",
   "test:tests.test_scan.Sarif.test_sarif_has_no_secret_field", "fixture:personal-mail-fail-real"]
 T10-release = ["fixture:managed-files-pass-two-tags-one-commit", "test:tests.test_audit.Tags.test_two_tags_on_one_commit_keep_the_highest",
   "fixture:workflow-pin-fail-tag-pin", "fixture:workflow-pin-fail-downgrade",
@@ -43,3 +47,4 @@ T12-kit-self = ["test:tests.test_audit.KitSelf.test_kit_pull_request_uses_its_ci
 T13-bot-bump = ["fixture:tier-pass-bot-bump-on-r2-path-r1", "fixture:tier-pass-human-commit-on-bot-branch-r1", "fixture:tier-pass-dependency-bot", "fixture:tier-pass-human-lockfile-r1"]
 T14-revert = ["fixture:tier-pass-revert-of-config-r1", "fixture:tier-pass-revert-of-repo-r2-path-r1"]
 T15-behind-base = ["fixture:tier-pass-behind-base-r1"]
+T16-edited = ["test:tests.test_workflows.Structure.test_caller_without_edited_fails", "test:tests.test_audit.AuditPr.test_newest_suite_decides_and_every_suite_is_audited"]

@@ -55,7 +55,16 @@ def _bound_design(ctx, rec) -> bool:
     from .plan import plan_paths  # The record must name this pull request's own plan.
     if path not in plan_paths(ctx):
         return False
-    return rec.get("tier") == ctx.tier.name and blob in ctx.repo.blobs_in_range(ctx.base, ctx.head, path)
+    if rec.get("tier") != ctx.tier.name or blob not in ctx.repo.blobs_in_range(ctx.base, ctx.head, path):
+        return False
+    # The approved plan must still be the plan. Only a new line in the progress log may follow.
+    head = ctx.repo.show(ctx.head, path)
+    approved = ctx.repo.blob(blob)
+    return head is not None and approved is not None and _above_log(head) == _above_log(approved)
+
+
+def _above_log(text: bytes) -> bytes:
+    return text.split(b"\n## Progress log", 1)[0]
 
 
 def _judge(ctx, kind, bound) -> list[Finding]:
