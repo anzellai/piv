@@ -1,3 +1,4 @@
+kit_self = true  # skip the release check, so only the empty SHA rule can fire
 # job.workflow_sha came back empty. The run must fail, never pass by default.
 kit_sha = ""
 [[commits]]
