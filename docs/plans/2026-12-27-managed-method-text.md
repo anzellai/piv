@@ -83,6 +83,9 @@ None. The failing run on pull request 3 is the evidence.
 
 ## Progress log
 
+- 2026-12-27: design review round 3 said APPROVE (0/0/5). Final review round 3 said NOT DONE
+  only for the missing records, with 4 minors. This commit adds the kit-self fixture and its
+  mutant, so the guard has a failing test.
 - 2026-12-27: design review round 2 said CHANGES (1 blocker, 1 major, 3 minors). Final review
   round 2 said DONE with minors. This revision adds rollout step 6, the managed-file command,
   the approval pointer, the prose fixture, the kit-self guard and the rename.

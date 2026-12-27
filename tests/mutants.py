@@ -44,6 +44,7 @@ MUTANTS = [
     ("scan-suppression", CK + "suppression.py", "gitleaks:allow|", "gitleaks:never|"),
     ("scan-suppression", "runner/pivkit/context.py", "\n                and self.repo.show(self.head, path) == self.kit_file(\"PIV.md\")", ""),
     ("scan-suppression", "runner/pivkit/context.py", "        return (not self.kit_self and path == MANAGED_METHOD", "        return (False and path == MANAGED_METHOD"),
+    ("scan-suppression", "runner/pivkit/context.py", "        return (not self.kit_self and path == MANAGED_METHOD", "        return (path == MANAGED_METHOD"),
     ("scan-suppression", "runner/pivkit/context.py", "        return (not self.kit_self and path == MANAGED_METHOD", "        return (not self.kit_self and path.endswith(\"PIV.md\")"),
     ("personal-mail", CK + "mail.py", "    return True\n", "    return False\n"),
     ("no-ai-attribution", CK + "attribution.py", "    return sorted({why for rx, why in PATTERNS", "    return sorted({why for rx, why in PATTERNS[:0]"),

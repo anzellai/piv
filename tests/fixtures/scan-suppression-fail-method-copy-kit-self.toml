@@ -1,0 +1,8 @@
+# In the kit itself the method is the root PIV.md, so a `.piv/PIV.md` copy is not skipped.
+kit_self = true
+[[commits]]
+message = "docs: copy the method"
+files = { ".piv/PIV.md" = "{{KIT_FILE:PIV.md}}" }
+[expect]
+only = ["scan-suppression"]
+fail = ["scan-suppression"]

@@ -4,6 +4,7 @@
 
 [threats]
 T1-settings = ["fixture:scan-suppression-fail-edited-method-copy", "fixture:scan-suppression-fail-method-copy-other-path",
+  "fixture:scan-suppression-fail-method-copy-kit-self",
   "fixture:tier-pass-agent-instructions-r1", "fixture:tier-pass-agent-hooks-r2",
   "fixture:review-record-fail-trust-removed-on-base", "fixture:tier-pass-r2-glob-added-on-base",
   "fixture:tier-pass-workflow-r2", "fixture:tier-pass-nested-scanner-config-r2",

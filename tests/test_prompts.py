@@ -58,7 +58,6 @@ class KitSettings(unittest.TestCase):
             self.assertIn(path, r2)
 
 
-
 class SuppressionSkip(unittest.TestCase):
     def test_only_the_suppression_check_skips_the_method_copy(self):
         folder = os.path.join(KIT, "runner", "pivkit", "checks")
