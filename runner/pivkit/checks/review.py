@@ -52,6 +52,9 @@ def _bound_design(ctx, rec) -> bool:
     blob = rec.get("blob", "")
     if not path or not re.fullmatch(r"[0-9a-f]{40}", blob):
         return False
+    from .plan import plan_paths  # The record must name this pull request's own plan.
+    if path not in plan_paths(ctx):
+        return False
     return rec.get("tier") == ctx.tier.name and blob in ctx.repo.blobs_in_range(ctx.base, ctx.head, path)
 
 

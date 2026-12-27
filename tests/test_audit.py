@@ -15,9 +15,16 @@ FORK = "9" * 40
 RELEASES = {V1: "v1.0.0", V2: "v1.1.0"}
 
 
-def caller(pin):
-    text = f"jobs:\n  piv:\n    uses: {KIT}/.github/workflows/piv.yml@{pin} # v1\n"
+TEMPLATE = "jobs:\n  piv:\n    uses: anzellai/piv/.github/workflows/piv.yml@{{KIT_SHA}} # {{KIT_TAG}}\n"
+
+
+def b64(text):
     return {"content": base64.b64encode(text.encode()).decode()}
+
+
+def caller(pin, extra=""):
+    tag = RELEASES.get(pin, "v9.9.9")
+    return b64(TEMPLATE.replace("{{KIT_SHA}}", pin).replace("{{KIT_TAG}}", tag) + extra)
 
 
 def run(path=".github/workflows/piv.yml", refs=None):
@@ -27,18 +34,24 @@ def run(path=".github/workflows/piv.yml", refs=None):
 
 
 class FakeApi:
-    def __init__(self, base_pin=V1, head_pin=V1, runs=None, names=audit.REQUIRED, app=audit.ACTIONS_APP):
+    def __init__(self, base_pin=V1, head_pin=V1, runs=None, names=audit.REQUIRED, app=audit.ACTIONS_APP,
+                 extra="", conclusion="success"):
         self.routes = {
             f"repos/{REPO}/contents/{audit.CALLER}?ref=base": caller(base_pin),
-            f"repos/{REPO}/contents/{audit.CALLER}?ref=head": caller(head_pin),
-            f"repos/{REPO}/commits/head/check-runs?per_page=100": {"check_runs": [
-                {"name": n, "app": {"id": app}, "check_suite": {"id": i}} for i, n in enumerate(names)
-            ]},
+            f"repos/{REPO}/contents/{audit.CALLER}?ref=head": caller(head_pin, extra),
+            f"repos/{REPO}/commits/head/check-runs?per_page=100": [
+                {"name": n, "app": {"id": app}, "check_suite": {"id": i}, "conclusion": conclusion}
+                for i, n in enumerate(names)
+            ],
         }
+        for pin in RELEASES:
+            self.routes[f"repos/{KIT}/contents/templates/caller-private.yml?ref={pin}"] = b64(TEMPLATE)
         for i, _ in enumerate(names):
             self.routes[f"repos/{REPO}/actions/runs?check_suite_id={i}"] = runs or run()
 
-    def __call__(self, path, **_):
+    def __call__(self, path, accept_404=False, **_):
+        if accept_404 and path not in self.routes:
+            return None
         return self.routes[path]
 
 
@@ -50,7 +63,7 @@ class AuditPr(unittest.TestCase):
         old = gh.api
         gh.api = api
         try:
-            return audit.audit_pr(REPO, PR, KIT, RELEASES)
+            return audit.audit_pr(REPO, PR, KIT, RELEASES, "private")
         finally:
             gh.api = old
 
@@ -65,6 +78,19 @@ class AuditPr(unittest.TestCase):
     def test_second_workflow_with_the_same_check_name_fails(self):
         problems = self.check(FakeApi(runs=run(path=".github/workflows/other.yml")))
         self.assertTrue(any("check came from `.github/workflows/other.yml`" in p for p in problems), problems)
+
+    def test_extra_job_in_the_real_caller_fails(self):
+        extra = "  fake:\n    name: piv / rules\n    runs-on: ubuntu-latest\n    steps:\n      - run: exit 0\n"
+        problems = self.check(FakeApi(extra=extra))
+        self.assertTrue(any("differs from the private caller template" in p for p in problems), problems)
+
+    def test_two_runs_with_one_required_name_fail(self):
+        problems = self.check(FakeApi(names=("piv / rules", "piv / rules", "piv / scan")))
+        self.assertTrue(any("2 check runs are named `piv / rules`" in p for p in problems), problems)
+
+    def test_failed_conclusion_fails(self):
+        problems = self.check(FakeApi(conclusion="failure"))
+        self.assertTrue(any("concluded failure" in p for p in problems), problems)
 
     def test_missing_check_fails(self):
         problems = self.check(FakeApi(names=("piv / rules",)))
@@ -122,6 +148,31 @@ class Rulesets(unittest.TestCase):
     def test_missing_required_check_is_reported(self):
         problems = self.rules(("piv / rules",))
         self.assertTrue(any("`piv / scan`" in p for p in problems), problems)
+
+
+class Classic(unittest.TestCase):
+    def audit(self, prot):
+        routes = {f"repos/{REPO}/rulesets?includes_parents=true": [],
+                  f"repos/{REPO}/branches/main/protection": prot}
+        old = gh.api
+        gh.api = lambda path, **_: routes[path]
+        try:
+            return audit.audit_rulesets(REPO, "public", "main")
+        finally:
+            gh.api = old
+
+    def test_classic_protection_with_both_checks_passes(self):
+        prot = {"required_status_checks": {"checks": [
+            {"context": n, "app_id": audit.ACTIONS_APP} for n in audit.REQUIRED]},
+            "allow_force_pushes": {"enabled": False}, "allow_deletions": {"enabled": False}}
+        self.assertEqual(self.audit(prot), [])
+
+    def test_classic_protection_without_checks_fails(self):
+        problems = self.audit({"required_status_checks": {"checks": []}})
+        self.assertEqual(len(problems), 2, problems)
+
+    def test_no_protection_at_all_fails(self):
+        self.assertTrue(self.audit(None))
 
 
 if __name__ == "__main__":

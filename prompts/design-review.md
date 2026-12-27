@@ -1,7 +1,7 @@
 # Prompt: design review
 
 Use this prompt for an R2 plan. Give the reviewer only three things: this prompt, the plan file
-and the tier. Do not give your own view of the plan. Do not give the chat history.
+with its blob hash, and the tier. Do not give your own view of the plan. Do not give the chat history.
 
 ---
 
@@ -32,7 +32,9 @@ End with this block, filled in:
 ```
 piv-review: design
 verdict: APPROVE | CHANGES
-tree: <tree hash given to you, or "plan-only">
+plan: <path of the plan file>
+blob: <blob hash of the plan file, from `git rev-parse <sha>:<path>`>
+tier: <R2>
 findings: <count of blockers>/<count of majors>/<count of minors>
 ```
 

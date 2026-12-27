@@ -1,7 +1,7 @@
 releases = ["{{KIT_SHA}}\trefs/tags/v1.0.0"]
 [[base]]
 message = "chore: adopt"
-files = { "piv.toml" = "", ".piv/PIV.md" = "{{KIT_FILE:PIV.md}}", "AGENTS.md" = "# Agents\n\n<!-- piv:begin -->\n{{KIT_FILE:templates/agents-block.md}}<!-- piv:end -->\n", ".github/workflows/piv.yml" = "jobs:\n  piv:\n    uses: anzellai/piv/.github/workflows/piv.yml@{{KIT_SHA}} # v1.0.0\n" }
+files = { "piv.toml" = "", ".piv/PIV.md" = "{{KIT_FILE:PIV.md}}", "AGENTS.md" = "# Agents\n\n<!-- piv:begin -->\n{{KIT_FILE:templates/agents-block.md}}<!-- piv:end -->\n", ".github/workflows/piv.yml" = "{{CALLER:private}}" }
 [[commits]]
 files = { ".piv/PIV.md" = "# My own rules\n" }
 [expect]

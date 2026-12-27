@@ -1,5 +1,9 @@
 # Settings for the kit's own pull requests.
 
+[tier]
+# The kit judges its own pull requests with its own head. A change to what it enforces is R2.
+r2 = ["runner/**", "scan/**", "templates/**", "prompts/**", "PIV.md"]
+
 [checks]
 prose = true
 

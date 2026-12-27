@@ -13,11 +13,10 @@ NEW = "4" * 40
 
 
 class Render(unittest.TestCase):
-    def test_caller_moves_only_the_pin(self):
-        before = f"jobs:\n  piv:\n    uses: {KIT}/.github/workflows/piv.yml@{OLD} # v1.0.0\n"
-        after = sync.render_caller(before, "", KIT, NEW, "v1.1.0")
-        self.assertIn(f"@{NEW} # v1.1.0", after)
-        self.assertEqual(normalise_pins(before.encode(), KIT), normalise_pins(after.encode(), KIT))
+    def test_caller_is_the_template_with_the_pin(self):
+        template = "uses: anzellai/piv/.github/workflows/piv.yml@{{KIT_SHA}} # {{KIT_TAG}}\n"
+        self.assertEqual(sync.render_caller(template, NEW, "v1.1.0"),
+                         f"uses: {KIT}/.github/workflows/piv.yml@{NEW} # v1.1.0\n")
 
     def test_agents_text_outside_block_is_kept(self):
         before = b"# Agents\n\nOwn rules.\n\n<!-- piv:begin -->\nold\n<!-- piv:end -->\n\nMore.\n"

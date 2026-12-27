@@ -162,5 +162,12 @@ def main(argv) -> int:
             x.add_argument("--pr", type=int, help="check one open pull request before merge. Needs one --repo.")
         x.set_defaults(fn=lambda a, mod=name: __import__(f"pivkit.{mod}", fromlist=["main"]).main(a))
 
+    m = sub.add_parser("merge", help="audit one pull request, then squash-merge it only when clean")
+    m.add_argument("--login", required=True, help="refuse to run unless the active gh account is this one")
+    m.add_argument("--repo", required=True)
+    m.add_argument("--pr", type=int, required=True)
+    m.add_argument("--kit-repository", default="anzellai/piv")
+    m.set_defaults(fn=lambda a: __import__("pivkit.audit", fromlist=["merge"]).merge(a))
+
     args = p.parse_args(argv)
     return args.fn(args)

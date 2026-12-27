@@ -1,6 +1,8 @@
 import re
 
+from .. import globs
 from .. import tier as tier_mod
+from ..config import HARD_R2
 from . import Finding, check
 from .managed import AGENTS_PATH, PIV_PATH, agents_outside_block, caller_files, normalise_pins, pins_in
 
@@ -62,7 +64,11 @@ def run(ctx):
         if tier_mod.is_dependency_bump(paths, ctx.pr.author):
             result = tier_mod.TierResult(tier_mod.R0, "dependency bump by a bot", result.per_path)
         elif _exact_revert(ctx):
-            result = tier_mod.TierResult(tier_mod.R0, "exact revert", result.per_path)
+            # A revert can undo a rule that was made stricter. A hard R2 path stays at least R1.
+            if any(globs.match_any(p, HARD_R2) for p in paths):
+                result = tier_mod.TierResult(tier_mod.R1, "exact revert of a hard R2 path", result.per_path)
+            else:
+                result = tier_mod.TierResult(tier_mod.R0, "exact revert", result.per_path)
         elif _sync(ctx):
             result = tier_mod.TierResult(tier_mod.R0, "sync to a released kit", result.per_path)
         elif result.tier == tier_mod.R2 and tier_mod.is_action_bump(ctx):

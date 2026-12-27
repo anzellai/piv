@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -105,6 +106,29 @@ class Configs(unittest.TestCase):
         for cmd in self.calls:
             self.assertNotIn("IgnoredVulns", self.arg(cmd, "--config"))
             self.assertFalse(cmd[cmd.index("-L") + 1].startswith(self.root))
+
+
+# CI sets PIV_REQUIRE_SCANNERS=1, so there a missing gitleaks fails instead of skipping.
+@unittest.skipUnless(shutil.which("gitleaks") or os.environ.get("PIV_REQUIRE_SCANNERS") == "1",
+                     "gitleaks is not installed")
+class GitleaksAttributes(unittest.TestCase):
+    """A `* -diff` attribute must not hide an added secret from gitleaks."""
+
+    def test_diff_attribute_does_not_hide_a_secret(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, work = os.path.join(tmp, "repo"), os.path.join(tmp, "work")
+            os.makedirs(work)
+            git(tmp, "init", "-q", "-b", "main", root)
+            git(root, "commit", "-q", "--allow-empty", "-m", "chore: start")
+            base = git(root, "rev-parse", "HEAD")
+            with open(os.path.join(root, ".gitattributes"), "w") as fh:
+                fh.write("* -diff\n")
+            with open(os.path.join(root, "conf.txt"), "w") as fh:
+                fh.write('token = "ghp_' + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8" + '"\n')
+            git(root, "add", "-A")
+            git(root, "commit", "-q", "-m", "chore: add")
+            found = scan.gitleaks(Repo(root), base, git(root, "rev-parse", "HEAD"), work)
+            self.assertEqual(len(found), 1, found)
 
 
 if __name__ == "__main__":

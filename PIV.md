@@ -21,7 +21,7 @@ These hold in every repository. No local rule can lift them.
 9. Never add AI attribution, co-author trailers or session links to commits or pull requests,
    unless the repository turns the `no-ai-attribution` check off.
 10. Merge only when every check is green and the final review says DONE.
-11. Before each merge, run `piv audit --pr <n>` and merge only when it reports no finding.
+11. Merge with `piv merge`. It runs `piv audit --pr <n>` first and merges only when that finds nothing.
 
 ## The loop
 
@@ -244,8 +244,8 @@ Adopt the kit only after that job is green on the default branch.
 - The owner's token is not bound by any of this. An owner can merge a red pull request or edit
   a rule. `piv audit` reports what it can see after the fact.
 - A pull request can replace the caller with a fake that reports the same check names.
-  GitHub accepts it. `piv audit --pr <n>` finds it before merge, and only if someone runs it.
-  Hard rule 11 says to run it.
+  GitHub accepts it. `piv merge` runs `piv audit --pr <n>` first and refuses to merge it. A
+  merge by any other route skips that check. `piv audit` still reports it afterwards.
 - A review record proves that a record was posted. It does not prove who wrote the review.
 - Private repositories on a free organisation plan cannot require checks. There they are
   advisory.

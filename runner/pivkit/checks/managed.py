@@ -2,6 +2,7 @@ import re
 
 from . import Finding, check
 
+CALLER_PATH = ".github/workflows/piv.yml"
 PIV_PATH = ".piv/PIV.md"
 AGENTS_PATH = "AGENTS.md"
 BLOCK_BEGIN = b"<!-- piv:begin -->"
@@ -81,6 +82,17 @@ def run(ctx):
             "managed-files", f"{PIV_PATH} differs from the kit at {ctx.kit_sha[:12]}. "
             "Edit it in the kit, then sync.", PIV_PATH,
         ))
+    tag = ctx.release_shas.get(ctx.kit_sha)
+    if tag:  # When the pin is no release, workflow-pin reports it.
+        caller = ctx.repo.show(ctx.head, CALLER_PATH)
+        wants = [
+            ctx.kit_file(f"templates/caller-{kind}.yml").replace(b"{{KIT_SHA}}", ctx.kit_sha.encode())
+            .replace(b"{{KIT_TAG}}", tag.encode()) for kind in ("public", "private")
+        ]
+        if caller not in wants:
+            findings.append(Finding(
+                "managed-files", f"{CALLER_PATH} differs from the kit caller template. Run `piv sync`.", CALLER_PATH,
+            ))
     _, inside, err = split_block(ctx.repo.show(ctx.head, AGENTS_PATH))
     if err:
         findings.append(Finding("managed-files", err, AGENTS_PATH))

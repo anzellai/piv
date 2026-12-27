@@ -54,8 +54,9 @@ def check() -> list[str]:
             if (m and m.group(1) != "security-events") or re.search(r"\bwrite-all\b", line):
                 problems.append(f"{rel}:{n}: only `security-events` may be granted write")
         if rel in REUSABLE:
-            if not re.search(r"(?m)^permissions: \{\}$", text):
-                problems.append(f"{rel}: top-level `permissions: {{}}` is missing")
+            # The caller job decides the token. Any block here would narrow it further.
+            if re.search(r"(?m)^\s*permissions:", text):
+                problems.append(f"{rel}: a reusable workflow sets no permissions. The caller job grants them")
             if re.search(r"(?m)^\s+(paths|paths-ignore|branches|branches-ignore):", text):
                 problems.append(f"{rel}: a trigger filter can stop the check from reporting")
             if re.search(r"(?m)^  workflow_call:\s*\n\s+inputs:", text):
@@ -63,6 +64,17 @@ def check() -> list[str]:
             for job, lines in jobs(text).items():
                 if any(re.match(r"^    if:", l) for l in lines):
                     problems.append(f"{rel}: job `{job}` has a job-level `if:`, so it can skip")
+        if rel in CALLERS or rel.endswith("ci.yml"):
+            for job, lines in jobs(text).items():
+                if not any(re.match(r"^    permissions:", l) for l in lines):
+                    problems.append(f"{rel}: job `{job}` sets no permissions of its own")
+            needed = ("contents: read", "pull-requests: read", "issues: read")
+            for job, lines in jobs(text).items():
+                if any("anzellai/piv/" in l or "./.github/workflows/piv.yml" in l for l in lines):
+                    body = "\n".join(lines)
+                    for want in needed:
+                        if want not in body:
+                            problems.append(f"{rel}: job `{job}` must grant `{want}` to the kit")
         if rel in CALLERS:
             if re.search(r"(?m)^\s+(paths|paths-ignore):", text):
                 problems.append(f"{rel}: a path filter can stop the required check from reporting")
@@ -71,11 +83,9 @@ def check() -> list[str]:
             if not re.search(r"(?m)^permissions: \{\}$", text):
                 problems.append(f"{rel}: top-level `permissions: {{}}` is missing")
             found = jobs(text)
-            if "piv" not in found and not any(j.startswith("piv") for j in found):
-                problems.append(f"{rel}: the calling job must be named `piv`")
+            if list(found) != ["piv"]:
+                problems.append(f"{rel}: the caller must hold exactly one job, named `piv`")
             for job, lines in found.items():
-                if not any(re.match(r"^    permissions:", l) for l in lines):
-                    problems.append(f"{rel}: job `{job}` sets no permissions of its own")
                 if any(re.match(r"^    if:", l) for l in lines):
                     problems.append(f"{rel}: job `{job}` has a job-level `if:`")
             if "security-events: write" in text and rel.endswith("private.yml"):

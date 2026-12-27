@@ -37,8 +37,9 @@ def gitleaks(repo: Repo, base: str, head: str, work: str) -> list[dict]:
     ignore = os.path.join(work, "gitleaksignore")
     _write(ignore, repo.show(base, ".gitleaksignore") or b"")
     report = os.path.join(work, "gitleaks.json")
+    # The log options stop the repository's own .gitattributes from hiding added lines.
     proc = subprocess.run([
-        "gitleaks", "git", repo.path, "--log-opts", f"{base}..{head}", "--redact", "--no-banner",
+        "gitleaks", "git", repo.path, "--log-opts", f"--text --no-textconv --no-ext-diff {base}..{head}", "--redact", "--no-banner",
         "--config", cfg, "--gitleaks-ignore-path", ignore,
         "--report-format", "json", "--report-path", report, "--exit-code", "0",
     ], capture_output=True, text=True)

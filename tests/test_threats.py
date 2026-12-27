@@ -3,7 +3,7 @@ import tomllib
 import unittest
 
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLAN_THREATS = 11
+PLAN_THREATS = 13
 
 
 class Threats(unittest.TestCase):

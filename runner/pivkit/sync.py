@@ -44,13 +44,13 @@ def render_agents(current: bytes | None, block: bytes) -> bytes:
     return current[:start] + inner + current[stop:]
 
 
-def render_caller(current: str | None, template: str, kit: str, sha: str, tag: str) -> str:
-    if current is None:
-        return template.replace("{{KIT_SHA}}", sha).replace("{{KIT_TAG}}", tag)
-    rx = re.compile(r"(uses:\s*" + re.escape(kit) + r"/\.github/workflows/piv\.yml@)[^\s#]+(\s*#\s*\S+)?")
-    if not rx.search(current):
-        raise RuntimeError(f"{CALLER} has no kit pin to move")
-    return rx.sub(lambda m: f"{m.group(1)}{sha} # {tag}", current)
+def render_caller(template: str, sha: str, tag: str) -> str:
+    """The caller is fully managed. It is the kit template with the pin filled in, byte for byte.
+
+    `piv audit` compares the head caller with the template from the kit at the pinned release.
+    A local edit, such as a second job that reports a required check name, is a finding.
+    """
+    return template.replace("{{KIT_SHA}}", sha).replace("{{KIT_TAG}}", tag)
 
 
 def sync_one(repo: str, args, sha: str, kit_dir: str) -> str:
@@ -80,8 +80,7 @@ def sync_one(repo: str, args, sha: str, kit_dir: str) -> str:
         write(AGENTS_PATH, render_agents(read(AGENTS_PATH), fh.read()))
     with open(os.path.join(kit_dir, "templates", f"caller-{vis}.yml"), encoding="utf-8") as fh:
         template = fh.read()
-    current = read(CALLER)
-    write(CALLER, render_caller(current.decode() if current else None, template, args.kit_repository, sha, args.tag).encode())
+    write(CALLER, render_caller(template, sha, args.tag).encode())
     if read("piv.toml") is None:
         return f"{repo}: not adopted (no piv.toml). Adopt it with its own pull request first."
     status = _run(["git", "-C", dest, "status", "--porcelain"])

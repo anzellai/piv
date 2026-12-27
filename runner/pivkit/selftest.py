@@ -10,7 +10,8 @@ Fixture keys:
   [expect]     tier, reason, fail (checks that must report), only (checks to run)
 
 A file value of "__DELETE__" removes the file. Strings may hold placeholders:
-{{KIT_SHA}}, {{HEAD_TREE}}, {{BASE_SHA}}, {{COMMIT:n}}, {{BLOB:path}}, {{KIT_FILE:path}}.
+{{KIT_SHA}}, {{HEAD_TREE}}, {{BASE_SHA}}, {{COMMIT:n}}, {{BLOB:path}}, {{KIT_FILE:path}},
+{{CALLER:public|private}} (the caller template with the kit SHA and v1.0.0).
 """
 
 import json
@@ -69,6 +70,9 @@ class Builder:
                 return self.shas[int(key.split(":")[1])]
             if key.startswith("BLOB:"):
                 return _git(self.root, "rev-parse", "HEAD:" + key[5:])
+            if key.startswith("CALLER:"):
+                with open(os.path.join(KIT_DIR, "templates", f"caller-{key[7:]}.yml"), encoding="utf-8") as fh:
+                    return fh.read().replace("{{KIT_SHA}}", self.kit_sha).replace("{{KIT_TAG}}", "v1.0.0")
             if key.startswith("KIT_FILE:"):
                 with open(os.path.join(KIT_DIR, key[9:]), encoding="utf-8") as fh:
                     return fh.read()

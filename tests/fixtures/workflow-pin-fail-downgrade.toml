@@ -5,7 +5,7 @@ message = "chore: adopt"
 files = { ".github/workflows/piv.yml" = "jobs:\n  piv:\n    uses: anzellai/piv/.github/workflows/piv.yml@2222222222222222222222222222222222222222 # v1.1.0\n" }
 [[commits]]
 message = "chore: pin piv"
-files = { ".github/workflows/piv.yml" = "jobs:\n  piv:\n    uses: anzellai/piv/.github/workflows/piv.yml@{{KIT_SHA}} # v1.0.0\n" }
+files = { ".github/workflows/piv.yml" = "{{CALLER:private}}" }
 [expect]
 only = ["workflow-pin"]
 fail = ["workflow-pin"]

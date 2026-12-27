@@ -13,7 +13,9 @@ For each repository:
 fake caller replaces the very job that would catch it.
 """
 
+import base64
 import re
+import subprocess
 import sys
 
 from . import gh, version_key
@@ -24,24 +26,39 @@ CALLER = ".github/workflows/piv.yml"
 
 
 def _pin_at(repo: str, sha: str, kit: str) -> str | None:
-    meta = gh.api(f"repos/{repo}/contents/{CALLER}?ref={sha}", accept_404=True)
-    if not meta or "content" not in meta:
+    text = _file(repo, CALLER, sha)
+    if text is None:
         return None
-    import base64
-    text = base64.b64decode(meta["content"]).decode(errors="replace")
     m = re.search(re.escape(kit) + r"/\.github/workflows/piv\.yml@([0-9a-f]{40})", text)
     return m.group(1) if m else None
 
 
-def audit_rulesets(repo: str, visibility: str) -> list[str]:
+def audit_classic(repo: str, branch: str) -> list[str]:
+    """Classic branch protection, used until a ruleset is proven."""
+    prot = gh.api(f"repos/{repo}/branches/{branch}/protection", accept_404=True)
+    if not prot:
+        return ["no active branch ruleset and no branch protection. The piv checks are not required."]
+    problems = []
+    checks = {(c.get("context"), c.get("app_id")) for c in (prot.get("required_status_checks") or {}).get("checks", [])}
+    for name in REQUIRED:
+        if (name, ACTIONS_APP) not in checks:
+            problems.append(f"branch protection does not require `{name}` from GitHub Actions")
+    if (prot.get("allow_force_pushes") or {}).get("enabled"):
+        problems.append("branch protection allows force pushes")
+    if (prot.get("allow_deletions") or {}).get("enabled"):
+        problems.append("branch protection allows deletion")
+    return problems
+
+
+def audit_rulesets(repo: str, visibility: str, branch: str = "main") -> list[str]:
     problems = []
     rulesets = gh.api(f"repos/{repo}/rulesets?includes_parents=true", paginate=True, accept_404=True)
     if rulesets is None:
         return ["rulesets API not available. Checks are advisory here."]
-    branch = [gh.api(f"repos/{repo}/rulesets/{r['id']}") for r in rulesets if r.get("target") == "branch"]
-    active = [r for r in branch if r.get("enforcement") == "active"]
+    rules_on_branch = [gh.api(f"repos/{repo}/rulesets/{r['id']}") for r in rulesets if r.get("target") == "branch"]
+    active = [r for r in rules_on_branch if r.get("enforcement") == "active"]
     if not active:
-        return ["no active branch ruleset. The piv checks are not required."]
+        return audit_classic(repo, branch)
     rules = [rule for r in active for rule in r.get("rules", [])]
     types = {r["type"] for r in rules}
     for t in ("pull_request", "non_fast_forward", "deletion", "required_status_checks"):
@@ -101,22 +118,52 @@ def allowed_pins(base_pin, head_pin, releases: dict) -> set:
     return allowed
 
 
-def audit_pr(repo: str, pr: dict, kit: str, releases: dict) -> list[str]:
+def _file(repo: str, path: str, ref: str) -> str | None:
+    meta = gh.api(f"repos/{repo}/contents/{path}?ref={ref}", accept_404=True)
+    if not meta or "content" not in meta:
+        return None
+    return base64.b64decode(meta["content"]).decode(errors="replace")
+
+
+def audit_caller(repo: str, head: str, kit: str, releases: dict, visibility: str) -> list[str]:
+    """The head caller must be the kit template at the pinned release, byte for byte.
+
+    The ruleset matches checks by name only. Any other job in the caller could report a
+    required name, so the caller may hold nothing but the template.
+    """
+    pin = _pin_at(repo, head, kit)
+    if pin not in releases:
+        return [f"{CALLER} does not pin a release of {kit}"]
+    kind = "public" if visibility == "public" else "private"
+    template = _file(kit, f"templates/caller-{kind}.yml", pin)
+    if template is None:
+        return [f"the kit at {releases[pin]} has no caller template"]
+    want = template.replace("{{KIT_SHA}}", pin).replace("{{KIT_TAG}}", releases[pin])
+    if _file(repo, CALLER, head) != want:
+        return [f"{CALLER} differs from the {kind} caller template of {releases[pin]}"]
+    return []
+
+
+def audit_pr(repo: str, pr: dict, kit: str, releases: dict, visibility: str) -> list[str]:
     """The checks on the pull request head must come from the real caller and the real kit."""
-    problems = []
     head, base = pr["head"]["sha"], pr["base"]["sha"]
+    problems = [f"PR {pr['number']}: {p}" for p in audit_caller(repo, head, kit, releases, visibility)]
     allowed = allowed_pins(_pin_at(repo, base, kit), _pin_at(repo, head, kit), releases)
-    runs = gh.api(f"repos/{repo}/commits/{head}/check-runs?per_page=100")["check_runs"]
+    runs = gh.api(f"repos/{repo}/commits/{head}/check-runs?per_page=100", paginate=True)
     for name in REQUIRED:
         named = [r for r in runs if r["name"] == name]
         if not named:
             problems.append(f"PR {pr['number']}: no `{name}` check on head {head[:12]}")
             continue
+        if len(named) > 1:
+            problems.append(f"PR {pr['number']}: {len(named)} check runs are named `{name}`, not one")
         for cr in named:
             app = (cr.get("app") or {}).get("id")
             if app != ACTIONS_APP:
                 problems.append(f"PR {pr['number']}: `{name}` came from app {app}")
                 continue
+            if cr.get("conclusion") != "success":
+                problems.append(f"PR {pr['number']}: `{name}` concluded {cr.get('conclusion') or 'nothing yet'}")
             suite = cr["check_suite"]["id"]
             wf_runs = gh.api(f"repos/{repo}/actions/runs?check_suite_id={suite}")["workflow_runs"]
             if not wf_runs:
@@ -126,7 +173,7 @@ def audit_pr(repo: str, pr: dict, kit: str, releases: dict) -> list[str]:
     return problems
 
 
-def audit_commits(repo: str, branch: str, kit: str, releases: dict, limit: int) -> list[str]:
+def audit_commits(repo: str, branch: str, kit: str, releases: dict, limit: int, visibility: str) -> list[str]:
     problems = []
     for c in gh.api(f"repos/{repo}/commits?sha={branch}&per_page={limit}"):
         sha = c["sha"]
@@ -134,7 +181,8 @@ def audit_commits(repo: str, branch: str, kit: str, releases: dict, limit: int) 
         if not pulls:
             problems.append(f"commit {sha[:12]} reached {branch} with no merged pull request")
             continue
-        problems += audit_pr(repo, pulls[0], kit, releases)
+        for pr in pulls:
+            problems += audit_pr(repo, pr, kit, releases, visibility)
     return sorted(set(problems))
 
 
@@ -147,7 +195,8 @@ def main(args) -> int:
             print("piv audit: --pr needs exactly one --repo")
             return 2
         repo = args.repo[0]
-        problems = audit_pr(repo, gh.api(f"repos/{repo}/pulls/{args.pr}"), kit, releases)
+        vis = gh.api(f"repos/{repo}").get("visibility", "private")
+        problems = audit_pr(repo, gh.api(f"repos/{repo}/pulls/{args.pr}"), kit, releases, vis)
         for p in problems:
             print(f"  - {p}")
         print(f"piv audit: {repo} PR {args.pr}, {len(problems)} finding(s)")
@@ -158,13 +207,34 @@ def main(args) -> int:
         meta = gh.api(f"repos/{repo}")
         vis = meta.get("visibility", "private")
         problems = []
-        problems += audit_rulesets(repo, vis)
+        problems += audit_rulesets(repo, vis, meta["default_branch"])
         problems += audit_bypasses(repo)
         problems += audit_fork_policy(repo, vis)
-        problems += audit_commits(repo, meta["default_branch"], kit, releases, args.limit)
+        problems += audit_commits(repo, meta["default_branch"], kit, releases, args.limit, vis)
         print(f"{repo} ({vis}): {len(problems)} finding(s)")
         for p in problems:
             print(f"  - {p}")
         total += len(problems)
     print(f"piv audit: {len(repos)} repositories, {total} finding(s)")
     return 1 if total else 0
+
+
+def merge(args) -> int:
+    """`piv merge`: run `audit --pr`, then squash-merge only when it finds nothing.
+
+    It never passes `--admin`, so a red required check still blocks the merge.
+    """
+    gh.require_login(args.login)
+    kit = args.kit_repository
+    releases = gh.release_shas(kit)
+    vis = gh.api(f"repos/{args.repo}").get("visibility", "private")
+    problems = audit_pr(args.repo, gh.api(f"repos/{args.repo}/pulls/{args.pr}"), kit, releases, vis)
+    for p in problems:
+        print(f"  - {p}")
+    if problems:
+        print(f"piv merge: {args.repo} PR {args.pr} not merged, {len(problems)} finding(s)")
+        return 1
+    proc = subprocess.run(["gh", "pr", "merge", str(args.pr), "--repo", args.repo, "--squash"],
+                          capture_output=True, text=True)
+    print(proc.stdout.strip() or proc.stderr.strip())
+    return proc.returncode
