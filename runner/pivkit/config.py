@@ -79,7 +79,7 @@ class Config:
     plan_dir: str = "docs/plans"
     checks_off: frozenset = frozenset()
     prose: bool = False
-    title_max: int = 100
+    title_max: int = DEFAULT_TITLE_MAX
     secret_allow: tuple = DEFAULT_SECRET_ALLOW
     mail_allow: tuple = ()
     trusted: tuple = ()
@@ -144,7 +144,8 @@ def parse(text: str | None) -> Config:
         raise ConfigError("checks.prose must be true or false")
     cfg.prose = prose
     title_max = checks.get("title_max", DEFAULT_TITLE_MAX)
-    if isinstance(title_max, bool) or not isinstance(title_max, int) or not 50 <= title_max <= 200:
+    # A TOML true is the whole number 1 here, so the range alone rejects it.
+    if not isinstance(title_max, int) or not 50 <= title_max <= 200:
         raise ConfigError("checks.title_max must be a whole number from 50 to 200")
     cfg.title_max = title_max
     cfg.secret_allow = DEFAULT_SECRET_ALLOW + _strings(data.get("secrets", {}), "allow", "secrets")

@@ -1,0 +1,9 @@
+# A piv.toml that does not set title_max keeps the default of 100.
+[[base]]
+message = "chore: start"
+files = { "piv.toml" = "[checks]\nprose = false\n" }
+[[commits]]
+message = "feat: qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+[expect]
+only = ["commit-title"]
+fail = ["commit-title"]
