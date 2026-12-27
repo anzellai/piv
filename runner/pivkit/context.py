@@ -27,7 +27,7 @@ class Comment:
 @dataclass
 class Context:
     repo: Repo
-    base: str
+    base: str  # the fork point. Diffs, commits and added lines start here.
     head: str
     cfg: config_mod.Config
     kit_dir: str
@@ -39,6 +39,10 @@ class Context:
     kit_self: bool = False  # the repository under review is the kit itself
     tier: object = None
     cache: dict = field(default_factory=dict)
+    tip: str = ""  # the base branch tip. Settings and the current pin are read here.
+
+    def __post_init__(self):
+        self.tip = self.tip or self.base
 
     def changes(self):
         if "changes" not in self.cache:

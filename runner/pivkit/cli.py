@@ -2,7 +2,7 @@ import argparse
 import os
 import sys
 
-from . import VERSION
+from . import VERSION, version_key
 from . import config as config_mod
 from . import context as context_mod
 from .checks import ORDER, REGISTRY, Finding, load_all
@@ -53,17 +53,24 @@ def load_releases(path):
             parts = line.split()
             # `git ls-remote --tags` format: "<sha>\trefs/tags/v1.0.0^{}" for annotated tags.
             if len(parts) == 2 and parts[1].startswith("refs/tags/v"):
-                tag = parts[1][len("refs/tags/"):]
-                if tag.endswith("^{}"):
-                    out[parts[0]] = tag[:-3]
-                else:
-                    out.setdefault(parts[0], tag)
+                tag = parts[1][len("refs/tags/"):].removesuffix("^{}")
+                # A lightweight tag names its commit. An annotated one names it on its `^{}` line.
+                # The tag object's own line names no commit, so it never matches a pin.
+                # Two tags on one commit keep the highest version.
+                if parts[0] not in out or version_key(tag) > version_key(out[parts[0]]):
+                    out[parts[0]] = tag
     return out
 
 
 def resolve_base(repo, base_tip: str, head: str) -> str:
     """Judge the pull request from its fork point, not from the moving tip of its base."""
     return repo.merge_base(base_tip, head)
+
+
+def load_settings(repo, tip: str):
+    """Settings come from the base tip, the newest and strictest. A pull request that branched
+    from an old commit cannot pick that commit's looser settings."""
+    return config_mod.load(repo, tip)
 
 
 def run_checks(ctx, only=None):
@@ -86,12 +93,13 @@ def cmd_check(args) -> int:
     repo = Repo(args.repo)
     try:
         head = repo.rev(args.head)
-        base = resolve_base(repo, repo.rev(args.base), head)
+        tip = repo.rev(args.base)
+        base = resolve_base(repo, tip, head)
     except GitError as exc:
         print(f"piv: {exc}", file=sys.stderr)
         return 2
     try:
-        cfg = config_mod.load(repo, base)
+        cfg = load_settings(repo, tip)
     except config_mod.ConfigError as exc:
         report([Finding("config", f"{exc} (read from the base commit)")], None, github=github, summary_path=summary)
         return 1
@@ -101,7 +109,7 @@ def cmd_check(args) -> int:
         return 1
     cfg.kit_repository = kit_repo
     ctx = context_mod.Context(
-        repo=repo, base=base, head=head, cfg=cfg, kit_dir=args.kit_dir or KIT_DIR,
+        repo=repo, base=base, tip=tip, head=head, cfg=cfg, kit_dir=args.kit_dir or KIT_DIR,
         kit_sha=kit_sha, kit_repository=kit_repo,
         pr=context_mod.load_pr(args.event), comments=context_mod.load_comments(args.comments),
         release_shas=load_releases(args.releases), kit_self=args.kit_self,

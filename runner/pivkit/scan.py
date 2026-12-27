@@ -25,21 +25,22 @@ def _write(path: str, data: bytes):
         fh.write(data)
 
 
-def gitleaks(repo: Repo, base: str, head: str, work: str) -> list[dict]:
+def gitleaks(repo: Repo, base: str, head: str, work: str, tip: str | None = None) -> list[dict]:
+    tip = tip or base  # Configs come from the base tip. The log starts at the fork point.
     if base == head:
         return []
     cfg = os.path.join(work, "gitleaks.toml")
-    base_cfg = repo.show(base, ".gitleaks.toml")
+    base_cfg = repo.show(tip, ".gitleaks.toml")
     if base_cfg is not None:
         _write(cfg, base_cfg)
     else:
         shutil.copy(os.path.join(KIT_DIR, "scan", "gitleaks-default.toml"), cfg)
     ignore = os.path.join(work, "gitleaksignore")
-    _write(ignore, repo.show(base, ".gitleaksignore") or b"")
+    _write(ignore, repo.show(tip, ".gitleaksignore") or b"")
     report = os.path.join(work, "gitleaks.json")
     # The log options stop the repository's own .gitattributes from hiding added lines.
     proc = subprocess.run([
-        "gitleaks", "git", repo.path, "--log-opts", f"--text --no-textconv --no-ext-diff {base}..{head}", "--redact", "--no-banner",
+        "gitleaks", "git", repo.path, "--log-opts", f"--text --no-textconv --no-ext-diff --diff-merges=first-parent {base}..{head}", "--redact", "--no-banner",
         "--config", cfg, "--gitleaks-ignore-path", ignore,
         "--report-format", "json", "--report-path", report, "--exit-code", "0",
     ], capture_output=True, text=True)
@@ -82,14 +83,15 @@ def _osv_scan(lock: str, cfg: str) -> dict:
         return {}
 
 
-def osv(repo: Repo, base: str, head: str, work: str) -> list[dict]:
+def osv(repo: Repo, base: str, head: str, work: str, tip: str | None = None) -> list[dict]:
+    tip = tip or base
     changed = [c.path for c in repo.changes(base, head) if c.status != "D"]
     locks = [p for p in changed if globs.match_any(p, LOCK_FILES)]
     if not locks:
         return []
     # Always pass a config, so no copy in the scanned tree is ever read.
     cfg = os.path.join(work, "osv-scanner.toml")
-    base_cfg = repo.show(base, "osv-scanner.toml")
+    base_cfg = repo.show(tip, "osv-scanner.toml")
     if base_cfg is not None:
         _write(cfg, base_cfg)
     else:
@@ -128,9 +130,10 @@ def sarif(findings: list[dict]) -> dict:
 def main(args) -> int:
     repo = Repo(args.repo)
     head = repo.rev(args.head)
-    base = repo.merge_base(repo.rev(args.base), head)
+    tip = repo.rev(args.base)
+    base = repo.merge_base(tip, head)
     os.makedirs(args.work, exist_ok=True)
-    findings = gitleaks(repo, base, head, args.work) + osv(repo, base, head, args.work)
+    findings = gitleaks(repo, base, head, args.work, tip) + osv(repo, base, head, args.work, tip)
     github = os.environ.get("GITHUB_ACTIONS") == "true"
     for f in findings:
         what = f"{f['tool']} {f['rule']}" + (f" in {f['package']}" if f.get("package") else "")

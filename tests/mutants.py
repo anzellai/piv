@@ -18,6 +18,7 @@ MUTANTS = [
     ("tier", "runner/pivkit/config.py", '    ".github/**",\n', ""),
     ("tier", CK + "tier_check.py", "    if ctx.kit_sha not in ctx.release_shas:\n        return False\n", ""),
     ("config", "runner/pivkit/config.py", "    raw = repo.show(base, CONFIG_PATH)", "    raw = repo.show(\"HEAD\", CONFIG_PATH)"),
+    ("review-record", "runner/pivkit/selftest.py", "            cfg = config_mod.load(repo, tip)", "            cfg = config_mod.load(repo, b.base)"),
     ("commit-title", CK + "commit_title.py", "MAX_LEN = 72", "MAX_LEN = 720"),
     ("commit-title", CK + "commit_title.py", "    if ctx.pr.number is not None:\n        p = problem(ctx.pr.title)", "    if False:\n        p = problem(ctx.pr.title)"),
     ("managed-files", CK + "managed.py", "    elif piv != ctx.kit_file(\"PIV.md\"):", "    elif False:"),
@@ -48,8 +49,13 @@ MUTANTS = [
     ("prose", CK + "prose.py", "MAX_WORDS = 30", "MAX_WORDS = 300"),
     ("review-record", CK + "review.py", "    if path not in plan_paths(ctx):", "    if False:"),
     ("tier", CK + "tier_check.py", "            if any(globs.match_any(p, ctx.cfg.r2) for p in paths):", "            if False:"),
-    ("managed-files", CK + "managed.py", "        if caller not in wants:", "        if False:"),
+    ("managed-files", CK + "managed.py", "        if caller != want:", "        if False:"),
     ("tier", "runner/pivkit/cli.py", "    return repo.merge_base(base_tip, head)", "    return base_tip"),
+    ("managed-files", "runner/pivkit/cli.py", "if parts[0] not in out or version_key(tag) > version_key(out[parts[0]]):", "if parts[0] not in out:"),
+    ("tier", "runner/pivkit/tier.py", "    if globs.match_any(path, HARD_R1):\n        return R1\n", ""),
+    ("tier", CK + "tier_check.py", "            if any(globs.match_any(p, ctx.cfg.r2) for p in paths):\n                result = tier_mod.TierResult(tier_mod.R1, \"dependency", "            if False:\n                result = tier_mod.TierResult(tier_mod.R1, \"dependency"),
+    ("audit", "runner/pivkit/audit.py", "                if suite not in newest or", "                if True or"),
+    ("review-record", "runner/pivkit/cli.py", "    return config_mod.load(repo, tip)", "    return config_mod.load(repo, repo.merge_base(tip, \"HEAD\"))"),
     ("workflow-pin", CK + "pin.py", "if old_tag and version_key(new_tag) < version_key(old_tag):", "if False:"),
     # The rules below are proven by unit tests, so their mutants run the unit tests.
     ("audit", "runner/pivkit/audit.py", '    if run.get("path") != path:', "    if False:"),
@@ -63,9 +69,9 @@ MUTANTS = [
     ("audit", "runner/pivkit/audit.py", "            break\n", "            pass\n"),
     ("audit", "runner/pivkit/audit.py", 'KIT_REQUIRED = REQUIRED + ("test",)', "KIT_REQUIRED = REQUIRED"),
     ("scan", "runner/pivkit/scan.py", '"--redact", ', ""),
-    ("scan", "runner/pivkit/scan.py", '"--text --no-textconv --no-ext-diff {base}', '"{base}'),
-    ("scan", "runner/pivkit/scan.py", 'base_cfg = repo.show(base, "osv-scanner.toml")', 'base_cfg = repo.show(head, "osv-scanner.toml")'),
-    ("scan", "runner/pivkit/scan.py", 'base_cfg = repo.show(base, ".gitleaks.toml")', 'base_cfg = repo.show(head, ".gitleaks.toml")'),
+    ("scan", "runner/pivkit/scan.py", '"--text --no-textconv --no-ext-diff --diff-merges=first-parent {base}', '"--text --no-textconv --no-ext-diff {base}'),
+    ("scan", "runner/pivkit/scan.py", 'base_cfg = repo.show(tip, "osv-scanner.toml")', 'base_cfg = repo.show(head, "osv-scanner.toml")'),
+    ("scan", "runner/pivkit/scan.py", 'base_cfg = repo.show(tip, ".gitleaks.toml")', 'base_cfg = repo.show(head, ".gitleaks.toml")'),
 ]
 UNIT_RULES = {"audit", "scan"}
 
@@ -94,8 +100,10 @@ def run_one(rule, rel, old, new) -> str | None:
 
 
 def main() -> int:
-    from_checks = {"tier", "commit-title", "managed-files", "workflow-pin", "plan", "review-record",
-                   "tracked-secrets", "scan-suppression", "personal-mail", "no-ai-attribution", "prose"}
+    sys.path.insert(0, os.path.join(KIT, "runner"))
+    from pivkit.checks import REGISTRY, load_all
+    load_all()
+    from_checks = set(REGISTRY)
     covered = {m[0] for m in MUTANTS}
     problems = [f"no mutant for check {c}" for c in sorted(from_checks - covered)]
     for m in MUTANTS:

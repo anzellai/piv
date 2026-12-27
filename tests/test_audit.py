@@ -39,13 +39,13 @@ class FakeApi:
         self.routes = {
             f"repos/{REPO}/contents/{audit.CALLER}?ref=base": caller(base_pin),
             f"repos/{REPO}/contents/{audit.CALLER}?ref=head": caller(head_pin, extra),
-            f"repos/{REPO}/commits/head/check-runs?filter=latest&per_page=100": [
+            f"repos/{REPO}/commits/head/check-runs?filter=all&per_page=100": [
                 {"name": n, "app": {"id": app}, "check_suite": {"id": i}, "conclusion": conclusion}
                 for i, n in enumerate(names)
             ],
         }
         for pin in RELEASES:
-            self.routes[f"repos/{KIT}/contents/templates/caller-private.yml?ref={pin}"] = b64(TEMPLATE)
+            self.routes[f"repos/{KIT}/contents/templates/caller.yml?ref={pin}"] = b64(TEMPLATE)
         for i, _ in enumerate(names):
             self.routes[f"repos/{REPO}/actions/runs?check_suite_id={i}"] = runs or run()
 
@@ -82,7 +82,7 @@ class AuditPr(unittest.TestCase):
     def test_extra_job_in_the_real_caller_fails(self):
         extra = "  fake:\n    name: piv / rules\n    runs-on: ubuntu-latest\n    steps:\n      - run: exit 0\n"
         problems = self.check(FakeApi(extra=extra))
-        self.assertTrue(any("differs from the private caller template" in p for p in problems), problems)
+        self.assertTrue(any("differs from the caller template" in p for p in problems), problems)
 
     def test_two_runs_with_one_required_name_fail(self):
         problems = self.check(FakeApi(names=("piv / rules", "piv / rules", "piv / scan")))
@@ -184,7 +184,7 @@ class KitSelf(unittest.TestCase):
         routes = {
             f"repos/{KIT}/contents/{audit.CALLER}?ref=base": None,
             f"repos/{KIT}/contents/{audit.CALLER}?ref=head": None,
-            f"repos/{KIT}/commits/head/check-runs?filter=latest&per_page=100": checks,
+            f"repos/{KIT}/commits/head/check-runs?filter=all&per_page=100": checks,
             f"repos/{KIT}/actions/runs?check_suite_id=0": {"workflow_runs": [
                 {"path": audit.KIT_CI, "referenced_workflows": refs}]},
         }
@@ -192,7 +192,7 @@ class KitSelf(unittest.TestCase):
         gh.api = lambda path, **_: routes[path]
         try:
             self.assertEqual(audit.audit_pr(KIT, PR, KIT, RELEASES, "public"), [])
-            routes[f"repos/{KIT}/commits/head/check-runs?filter=latest&per_page=100"] = checks[:2]
+            routes[f"repos/{KIT}/commits/head/check-runs?filter=all&per_page=100"] = checks[:2]
             problems = audit.audit_pr(KIT, PR, KIT, RELEASES, "public")
             self.assertTrue(any("no `test` check" in p for p in problems), problems)
         finally:
@@ -234,6 +234,38 @@ class Tags(unittest.TestCase):
         gh.api = lambda path, **_: refs
         try:
             self.assertEqual(gh.release_shas(KIT), {V1: "v1.1.0"})
+        finally:
+            gh.api = old
+
+
+class Reruns(unittest.TestCase):
+    def test_a_rerun_in_one_suite_is_not_a_duplicate(self):
+        api = FakeApi()
+        runs = api.routes[f"repos/{REPO}/commits/head/check-runs?filter=all&per_page=100"]
+        for i, r in enumerate(runs):
+            r["id"] = 10 + i
+        # An older failed attempt of `piv / rules` in the same suite as the newer success.
+        runs.append({"name": "piv / rules", "app": {"id": audit.ACTIONS_APP}, "check_suite": {"id": 0},
+                     "conclusion": "failure", "id": 1})
+        old = gh.api
+        gh.api = api
+        try:
+            self.assertEqual(audit.audit_pr(REPO, PR, KIT, RELEASES, "private"), [])
+        finally:
+            gh.api = old
+
+
+class Forbidden(unittest.TestCase):
+    def test_403_on_rulesets_is_advisory(self):
+        def api(path, **_):
+            raise gh.Forbidden("HTTP 403")
+        old = gh.api
+        gh.api = api
+        try:
+            problems = audit.audit_rulesets(REPO, "private", "main")
+            self.assertEqual(len(problems), 1)
+            self.assertIn("advisory", problems[0])
+            self.assertEqual(audit.audit_bypasses(REPO), [])
         finally:
             gh.api = old
 

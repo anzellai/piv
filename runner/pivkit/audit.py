@@ -55,7 +55,10 @@ def audit_classic(repo: str, branch: str) -> list[str]:
 
 def audit_rulesets(repo: str, visibility: str, branch: str = "main") -> list[str]:
     problems = []
-    rulesets = gh.api(f"repos/{repo}/rulesets?includes_parents=true", paginate=True, accept_404=True)
+    try:
+        rulesets = gh.api(f"repos/{repo}/rulesets?includes_parents=true", paginate=True, accept_404=True)
+    except gh.Forbidden:
+        rulesets = None
     if rulesets is None:
         return ["rulesets API not available. Checks are advisory here."]
     rules_on_branch = [gh.api(f"repos/{repo}/rulesets/{r['id']}") for r in rulesets if r.get("target") == "branch"]
@@ -82,8 +85,11 @@ def audit_rulesets(repo: str, visibility: str, branch: str = "main") -> list[str
 
 
 def audit_bypasses(repo: str) -> list[str]:
-    suites = gh.api(f"repos/{repo}/rulesets/rule-suites?rule_suite_result=bypass&time_period=month",
-                    paginate=True, accept_404=True) or []
+    try:
+        suites = gh.api(f"repos/{repo}/rulesets/rule-suites?rule_suite_result=bypass&time_period=month",
+                        paginate=True, accept_404=True) or []
+    except gh.Forbidden:
+        return []
     return [f"bypass by {s.get('actor_name')} on {s.get('ref')} at {s.get('pushed_at')}" for s in suites]
 
 
@@ -140,13 +146,12 @@ def audit_caller(repo: str, head: str, kit: str, releases: dict, visibility: str
     pin = _pin_at(repo, head, kit)
     if pin not in releases:
         return [f"{CALLER} does not pin a release of {kit}"]
-    kind = "public" if visibility == "public" else "private"
-    template = _file(kit, f"templates/caller-{kind}.yml", pin)
+    template = _file(kit, "templates/caller.yml", pin)
     if template is None:
         return [f"the kit at {releases[pin]} has no caller template"]
     want = template.replace("{{KIT_SHA}}", pin).replace("{{KIT_TAG}}", releases[pin])
     if _file(repo, CALLER, head) != want:
-        return [f"{CALLER} differs from the {kind} caller template of {releases[pin]}"]
+        return [f"{CALLER} differs from the caller template of {releases[pin]}"]
     return []
 
 
@@ -157,9 +162,17 @@ def audit_pr(repo: str, pr: dict, kit: str, releases: dict, visibility: str) -> 
     problems = [] if kit_self else [
         f"PR {pr['number']}: {p}" for p in audit_caller(repo, head, kit, releases, visibility)]
     allowed = allowed_pins(_pin_at(repo, base, kit), _pin_at(repo, head, kit), releases)
-    runs = gh.api(f"repos/{repo}/commits/{head}/check-runs?filter=latest&per_page=100", paginate=True)
+    runs = gh.api(f"repos/{repo}/commits/{head}/check-runs?filter=all&per_page=100", paginate=True)
     for name in (KIT_REQUIRED if kit_self else REQUIRED):
-        named = [r for r in runs if r["name"] == name]
+        # A rerun adds a run to the same check suite. Keep the newest run per suite, so only
+        # a second suite, that is a second workflow run, counts as a duplicate.
+        newest = {}
+        for r in runs:
+            if r["name"] == name:
+                suite = r["check_suite"]["id"]
+                if suite not in newest or r.get("id", 0) > newest[suite].get("id", 0):
+                    newest[suite] = r
+        named = list(newest.values())
         if not named:
             problems.append(f"PR {pr['number']}: no `{name}` check on head {head[:12]}")
             continue
@@ -172,8 +185,6 @@ def audit_pr(repo: str, pr: dict, kit: str, releases: dict, visibility: str) -> 
                 continue
             if cr.get("conclusion") != "success":
                 problems.append(f"PR {pr['number']}: `{name}` concluded {cr.get('conclusion') or 'nothing yet'}")
-            if name not in REQUIRED:
-                continue  # The kit's `test` job is a plain job, not a call of the kit.
             suite = cr["check_suite"]["id"]
             wf_runs = gh.api(f"repos/{repo}/actions/runs?check_suite_id={suite}")["workflow_runs"]
             if not wf_runs:
@@ -187,6 +198,8 @@ def audit_commits(repo: str, branch: str, kit: str, releases: dict, limit: int, 
     problems = []
     for c in gh.api(f"repos/{repo}/commits?sha={branch}&per_page={limit}"):
         sha = c["sha"]
+        if not c.get("parents"):
+            break  # The root commit comes before any pull request.
         pulls = [p for p in gh.api(f"repos/{repo}/commits/{sha}/pulls") if p.get("merged_at")]
         if not pulls:
             problems.append(f"commit {sha[:12]} reached {branch} with no merged pull request")
@@ -218,13 +231,18 @@ def main(args) -> int:
     repos = args.repo or gh.selected_repos(args.owner, args.topic)
     total = 0
     for repo in repos:
-        meta = gh.api(f"repos/{repo}")
-        vis = meta.get("visibility", "private")
         problems = []
-        problems += audit_rulesets(repo, vis, meta["default_branch"])
-        problems += audit_bypasses(repo)
-        problems += audit_fork_policy(repo, vis)
-        problems += audit_commits(repo, meta["default_branch"], kit, releases, args.limit, vis)
+        vis = "?"
+        try:
+            meta = gh.api(f"repos/{repo}")
+            vis = meta.get("visibility", "private")
+            problems += audit_rulesets(repo, vis, meta["default_branch"])
+            problems += audit_bypasses(repo)
+            problems += audit_fork_policy(repo, vis)
+            problems += audit_commits(repo, meta["default_branch"], kit, releases, args.limit, vis)
+        except gh.GhError as exc:
+            # One repository must not stop the audit of the others.
+            problems.append(f"audit failed: {exc}")
         print(f"{repo} ({vis}): {len(problems)} finding(s)")
         for p in problems:
             print(f"  - {p}")

@@ -29,8 +29,7 @@ The method is in [PIV.md](PIV.md).
    - `.piv/PIV.md`, a copy of `PIV.md` at the release you pin,
    - a pointer block in `AGENTS.md`, from `templates/agents-block.md`, between
      `<!-- piv:begin -->` and `<!-- piv:end -->`,
-   - `.github/workflows/piv.yml`, from `templates/caller-public.yml` or
-     `templates/caller-private.yml`, with the release SHA and tag filled in,
+   - `.github/workflows/piv.yml`, from `templates/caller.yml`, with the release SHA and tag filled in,
    - the Dependabot entry from `templates/dependabot.yml`, so Dependabot does not move the pin.
 4. On a public repository, set fork run approval to all outside contributors:
    `gh api -X PUT repos/<owner>/<repo>/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors`.
@@ -56,6 +55,9 @@ Sync makes a fresh clone of each selected repository and opens one pull request 
 pin and the managed files together. It never pushes to a default branch and never merges.
 A sync pull request whose managed files equal the released kit output is R0.
 Add `--dry-run` to see the change first.
+
+After a sync merges, rebase open branches. A branch made before the sync runs the new kit
+against its old pin, so `workflow-pin` and `managed-files` fail until it is rebased.
 
 ## Audit
 

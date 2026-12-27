@@ -131,5 +131,26 @@ class GitleaksAttributes(unittest.TestCase):
             self.assertEqual(len(found), 1, found)
 
 
+    def test_lines_added_in_a_merge_are_seen(self):
+        """An evil merge adds a line in neither parent. First-parent diffs show it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root, work = os.path.join(tmp, "repo"), os.path.join(tmp, "work")
+            os.makedirs(work)
+            git(tmp, "init", "-q", "-b", "main", root)
+            git(root, "commit", "-q", "--allow-empty", "-m", "chore: start")
+            base = git(root, "rev-parse", "HEAD")
+            git(root, "checkout", "-q", "-b", "side")
+            git(root, "commit", "-q", "--allow-empty", "-m", "chore: side")
+            git(root, "checkout", "-q", "main")
+            git(root, "commit", "-q", "--allow-empty", "-m", "chore: main")
+            git(root, "merge", "-q", "--no-ff", "--no-commit", "side")
+            with open(os.path.join(root, "conf.txt"), "w") as fh:
+                fh.write('token = "ghp_' + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8" + '"\n')
+            git(root, "add", "-A")
+            git(root, "commit", "-q", "-m", "chore: merge side")
+            found = scan.gitleaks(Repo(root), base, git(root, "rev-parse", "HEAD"), work)
+            self.assertEqual(len(found), 1, found)
+
+
 if __name__ == "__main__":
     unittest.main()

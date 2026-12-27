@@ -9,7 +9,7 @@ import sys
 
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REUSABLE = [".github/workflows/piv.yml"]
-CALLERS = ["templates/caller-public.yml", "templates/caller-private.yml"]
+CALLERS = ["templates/caller.yml"]
 ALL = REUSABLE + CALLERS + [".github/workflows/ci.yml"]
 SHA_USES = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
 
@@ -92,8 +92,6 @@ def check(texts: dict | None = None) -> list[str]:
             for job, lines in found.items():
                 if any(re.match(r"^    if:", l) for l in lines):
                     problems.append(f"{rel}: job `{job}` has a job-level `if:`")
-            if "security-events: write" in text and rel.endswith("private.yml"):
-                problems.append(f"{rel}: private callers do not upload SARIF")
     return problems
 
 

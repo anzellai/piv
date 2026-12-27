@@ -61,7 +61,10 @@ def run(ctx):
     result = tier_mod.from_paths(paths, ctx.cfg)
     if result.tier > tier_mod.R0:
         if tier_mod.is_dependency_bump(paths, ctx.pr.author, ctx.commits()):
-            result = tier_mod.TierResult(tier_mod.R0, "dependency bump by a bot", result.per_path)
+            if any(globs.match_any(p, ctx.cfg.r2) for p in paths):
+                result = tier_mod.TierResult(tier_mod.R1, "dependency bump by a bot on an R2 path", result.per_path)
+            else:
+                result = tier_mod.TierResult(tier_mod.R0, "dependency bump by a bot", result.per_path)
         elif _exact_revert(ctx):
             # A revert can undo a rule that was made stricter. A hard R2 path stays at least R1.
             if any(globs.match_any(p, ctx.cfg.r2) for p in paths):

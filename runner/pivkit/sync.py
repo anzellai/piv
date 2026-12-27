@@ -78,7 +78,7 @@ def sync_one(repo: str, args, sha: str, kit_dir: str) -> str:
         write(PIV_PATH, fh.read())
     with open(os.path.join(kit_dir, "templates", "agents-block.md"), "rb") as fh:
         write(AGENTS_PATH, render_agents(read(AGENTS_PATH), fh.read()))
-    with open(os.path.join(kit_dir, "templates", f"caller-{vis}.yml"), encoding="utf-8") as fh:
+    with open(os.path.join(kit_dir, "templates", "caller.yml"), encoding="utf-8") as fh:
         template = fh.read()
     write(CALLER, render_caller(template, sha, args.tag).encode())
     if read("piv.toml") is None:

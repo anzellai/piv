@@ -33,21 +33,48 @@ class Structure(unittest.TestCase):
                                     "actions/checkout@v7"))
 
     def test_write_grant_fails(self):
-        self.assertTrue(self.broken("templates/caller-private.yml", "contents: read", "contents: write"))
+        self.assertTrue(self.broken("templates/caller.yml", "contents: read", "contents: write"))
 
     def test_permissions_in_reusable_fail(self):
         self.assertTrue(self.broken(".github/workflows/piv.yml", "jobs:\n", "permissions: {}\njobs:\n"))
 
     def test_second_caller_job_fails(self):
-        self.assertTrue(self.broken("templates/caller-private.yml", "jobs:\n",
+        self.assertTrue(self.broken("templates/caller.yml", "jobs:\n",
                                     "jobs:\n  other:\n    permissions: {}\n    runs-on: ubuntu-latest\n    steps:\n      - run: exit 0\n"))
 
     def test_caller_without_permissions_fails(self):
-        text = read("templates/caller-private.yml")
+        text = read("templates/caller.yml")
         start = text.index("    permissions:")
         end = text.index("    uses:")
-        self.assertTrue(workflows.check({"templates/caller-private.yml": text[:start] + text[end:]}))
+        self.assertTrue(workflows.check({"templates/caller.yml": text[:start] + text[end:]}))
 
+
+    def test_caller_path_filter_fails(self):
+        self.assertTrue(self.broken("templates/caller.yml", "  pull_request: {}\n", "  pull_request:\n    paths: [src/**]\n"))
+
+    def test_reusable_trigger_filter_fails(self):
+        self.assertTrue(self.broken(".github/workflows/piv.yml", "  workflow_call: {}\n",
+                                    "  workflow_call: {}\n  push:\n    branches: [main]\n"))
+
+    def test_reusable_inputs_fail(self):
+        self.assertTrue(self.broken(".github/workflows/piv.yml", "  workflow_call: {}\n",
+                                    "  workflow_call:\n    inputs:\n      x:\n        type: string\n"))
+
+    def test_pull_request_target_fails(self):
+        self.assertTrue(self.broken("templates/caller.yml", "  pull_request: {}\n", "  pull_request_target: {}\n"))
+
+    def test_caller_top_level_permissions_missing_fails(self):
+        self.assertTrue(self.broken("templates/caller.yml", "permissions: {}\njobs:", "jobs:"))
+
+    def test_kit_grant_missing_fails(self):
+        self.assertTrue(self.broken("templates/caller.yml", "      issues: read\n", ""))
+
+    def test_caller_job_if_fails(self):
+        self.assertTrue(self.broken("templates/caller.yml", "    uses: anzellai", "    if: false\n    uses: anzellai"))
+
+    def test_write_all_fails(self):
+        self.assertTrue(self.broken(".github/workflows/ci.yml", "    permissions:\n      contents: read\n",
+                                    "    permissions: write-all\n"))
 
 
 class ActionlintFilter(unittest.TestCase):

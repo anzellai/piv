@@ -65,10 +65,15 @@ jobs:
       - name: Run the rules
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_REF: ${{ github.base_ref }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -eu
           if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then BASE="$HEAD"; fi
+          # A rerun keeps the event's old base SHA. Judge against the base branch as it is now.
+          if [ -n "$BASE_REF" ] && tip="$(git -C subject rev-parse -q --verify "refs/remotes/origin/$BASE_REF^{commit}")"; then
+            BASE="$tip"
+          fi
           self=""
           if [ "$PIV_KIT_REPOSITORY" = "$GITHUB_REPOSITORY" ]; then self="--kit-self"; fi
           python3 -I "$RUNNER_TEMP/piv-kit/runner/piv" check $self \
@@ -117,13 +122,20 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Check Python
+        run: python3 -I -c 'import sys; assert sys.version_info >= (3, 11), sys.version'
       - name: Scan
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_REF: ${{ github.base_ref }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -eu
           if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then BASE="$HEAD"; fi
+          # A rerun keeps the event's old base SHA. Judge against the base branch as it is now.
+          if [ -n "$BASE_REF" ] && tip="$(git -C subject rev-parse -q --verify "refs/remotes/origin/$BASE_REF^{commit}")"; then
+            BASE="$tip"
+          fi
           python3 -I "$RUNNER_TEMP/piv-kit/runner/piv" scan \
             --repo subject --base "$BASE" --head "$HEAD" \
             --work "$RUNNER_TEMP/piv-scan" --sarif "$GITHUB_WORKSPACE/piv-scan.sarif"

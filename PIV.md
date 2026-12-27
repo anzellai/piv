@@ -45,13 +45,13 @@ The tier comes from the changed paths. The runner computes it.
 
 | Tier | What it covers |
 | ---- | -------------- |
-| R0 | Docs only. A dependency bump by a bot. An exact revert. A sync pull request whose managed files equal the released kit output. |
-| R1 | A normal change. Anything unknown. A bot pull request that only moves action pins. |
-| R2 | CI, workflows, permissions, secrets, security checks, auth, data, deployment, `piv.toml`, `.piv/**`, scanner settings, `.gitattributes`. |
+| R0 | Docs only. A dependency bump by a bot. An exact revert that touches no R2 path. A sync pull request whose managed files equal the released kit output. |
+| R1 | A normal change. Anything unknown. A bot pull request that only moves action pins. Agent instruction files such as `AGENTS.md`, `CLAUDE.md` and `.claude/**`. |
+| R2 | CI, workflows, permissions, secrets, security checks, auth, data, deployment, `piv.toml`, `.piv/**`, scanner settings, `.gitattributes`, agent hook settings. |
 
 The highest tier of any path wins.
 A repository can add paths to R0 or R2 in `piv.toml`. It cannot take a path out of the
-built-in R2 list.
+built-in R2 list, and its R0 paths do not lower agent instruction files.
 
 ### 3. Plan (R1 and R2)
 

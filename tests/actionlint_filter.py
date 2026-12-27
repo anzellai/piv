@@ -26,14 +26,20 @@ def main() -> int:
     # The caller templates are workflows too. Lint them with a dummy pin filled in.
     tmp = tempfile.mkdtemp(prefix="piv-actionlint-")
     os.makedirs(os.path.join(tmp, ".github", "workflows"))
-    for name in ("caller-public.yml", "caller-private.yml"):
+    for name in ("caller.yml",):
         with open(os.path.join(KIT, "templates", name), encoding="utf-8") as fh:
             text = fh.read().replace("{{KIT_SHA}}", "0" * 40).replace("{{KIT_TAG}}", "v1.0.0")
         dest = os.path.join(tmp, ".github", "workflows", name)
         with open(dest, "w", encoding="utf-8") as fh:
             fh.write(text)
         files.append(dest)
-    proc = subprocess.run([tool, "-oneline", "-pyflakes=", *files], capture_output=True, text=True)
+    # actionlint skips shellcheck without a word when it is missing, so require it.
+    shellcheck = shutil.which("shellcheck")
+    if not shellcheck:
+        print("actionlint: shellcheck is not installed, so the shell in `run:` blocks would go unchecked")
+        return 1
+    proc = subprocess.run([tool, "-oneline", "-pyflakes=", f"-shellcheck={shellcheck}", *files],
+                          capture_output=True, text=True)
     shutil.rmtree(tmp)
     bad = [l for l in proc.stdout.splitlines() if l.strip() and not ALLOWED.search(l)]
     for l in bad:

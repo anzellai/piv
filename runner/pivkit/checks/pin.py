@@ -21,8 +21,8 @@ def run(ctx):
     if not ctx.kit_self and ctx.kit_sha in ctx.release_shas:
         # A pull request must not move the pin back to an older release.
         new_tag = ctx.release_shas[ctx.kit_sha]
-        for path in caller_files(ctx.repo, ctx.base, kit):
-            for ref, _ in pins_in(ctx.repo.show(ctx.base, path), kit):
+        for path in caller_files(ctx.repo, ctx.tip, kit):
+            for ref, _ in pins_in(ctx.repo.show(ctx.tip, path), kit):
                 old_tag = ctx.release_shas.get(ref)
                 if old_tag and version_key(new_tag) < version_key(old_tag):
                     findings.append(Finding("workflow-pin", f"pin moves back from {old_tag} to {new_tag}", path))

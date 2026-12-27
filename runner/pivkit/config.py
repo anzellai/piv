@@ -19,6 +19,16 @@ HARD_R2 = (
     ".gitattributes",
     ".gitmodules",
     ".pre-commit-config.yaml",
+    # Agent settings can run commands on the owner's machine through hooks.
+    "**/.claude/settings*.json",
+    "**/.claude/hooks/**",
+)
+
+# Agent instruction files. They steer an unattended loop, so they are never R0. A repository
+# cannot lower them, because R0 globs do not apply to them.
+HARD_R1 = (
+    "**/AGENTS.md", "**/CLAUDE.md", "**/GEMINI.md", ".cursorrules",
+    "**/.claude/**", "**/.agents/**", "**/.codex/**", "**/.gemini/**", "**/.cursor/**",
 )
 
 DEFAULT_R0 = ("**/*.md", "docs/**", "LICENSE", "LICENSE.*", "NOTICE")

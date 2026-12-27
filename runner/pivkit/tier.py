@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from . import globs
-from .config import DEPENDENCY_BOTS, DEPENDENCY_FILES, Config
+from .config import DEPENDENCY_BOTS, DEPENDENCY_FILES, HARD_R1, Config
 
 R0, R1, R2 = 0, 1, 2
 NAMES = {R0: "R0", R1: "R1", R2: "R2"}
@@ -23,6 +23,8 @@ class TierResult:
 def path_tier(path: str, cfg: Config) -> int:
     if globs.match_any(path, cfg.r2):
         return R2
+    if globs.match_any(path, HARD_R1):
+        return R1
     if globs.match_any(path, cfg.r0):
         return R0
     return R1

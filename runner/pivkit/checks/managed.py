@@ -85,11 +85,9 @@ def run(ctx):
     tag = ctx.release_shas.get(ctx.kit_sha)
     if tag:  # When the pin is no release, workflow-pin reports it.
         caller = ctx.repo.show(ctx.head, CALLER_PATH)
-        wants = [
-            ctx.kit_file(f"templates/caller-{kind}.yml").replace(b"{{KIT_SHA}}", ctx.kit_sha.encode())
-            .replace(b"{{KIT_TAG}}", tag.encode()) for kind in ("public", "private")
-        ]
-        if caller not in wants:
+        want = ctx.kit_file("templates/caller.yml").replace(b"{{KIT_SHA}}", ctx.kit_sha.encode()).replace(
+            b"{{KIT_TAG}}", tag.encode())
+        if caller != want:
             findings.append(Finding(
                 "managed-files", f"{CALLER_PATH} differs from the kit caller template. Run `piv sync`.", CALLER_PATH,
             ))

@@ -12,7 +12,7 @@ Fixture keys:
 
 A file value of "__DELETE__" removes the file. Strings may hold placeholders:
 {{KIT_SHA}}, {{HEAD_TREE}}, {{BASE_SHA}}, {{COMMIT:n}}, {{BLOB:path}}, {{KIT_FILE:path}},
-{{CALLER:public|private}} (the caller template with the kit SHA and v1.0.0).
+{{CALLER:any}} (the caller template with the kit SHA and v1.0.0), {{CALLER_TAG:tag}}.
 """
 
 import json
@@ -25,7 +25,7 @@ import tomllib
 from . import config as config_mod
 from . import context as context_mod
 from .checks import REGISTRY, Finding, load_all
-from .cli import KIT_DIR, load_releases, resolve_base, run_checks
+from .cli import KIT_DIR, load_releases, load_settings, resolve_base, run_checks
 from .gitio import Repo
 
 FIXTURES = os.path.join(KIT_DIR, "tests", "fixtures")
@@ -71,8 +71,11 @@ class Builder:
                 return self.shas[int(key.split(":")[1])]
             if key.startswith("BLOB:"):
                 return _git(self.root, "rev-parse", "HEAD:" + key[5:])
+            if key.startswith("CALLER_TAG:"):
+                with open(os.path.join(KIT_DIR, "templates", "caller.yml"), encoding="utf-8") as fh:
+                    return fh.read().replace("{{KIT_SHA}}", self.kit_sha).replace("{{KIT_TAG}}", key[11:])
             if key.startswith("CALLER:"):
-                with open(os.path.join(KIT_DIR, "templates", f"caller-{key[7:]}.yml"), encoding="utf-8") as fh:
+                with open(os.path.join(KIT_DIR, "templates", "caller.yml"), encoding="utf-8") as fh:
                     return fh.read().replace("{{KIT_SHA}}", self.kit_sha).replace("{{KIT_TAG}}", "v1.0.0")
             if key.startswith("KIT_FILE:"):
                 with open(os.path.join(KIT_DIR, key[9:]), encoding="utf-8") as fh:
@@ -111,6 +114,7 @@ def run_fixture(path: str):
         for c in spec.get("commits") or []:
             b.commit(c)
         repo = Repo(root)
+        tip = b.base
         if spec.get("main_after"):
             # The base branch moves on after the pull request branched. Check out the old base,
             # commit there, and judge from the merge base, as `piv check` does.
@@ -119,10 +123,11 @@ def run_fixture(path: str):
             for c in spec["main_after"]:
                 b.commit(c)
             _git(root, "checkout", "-q", head_sha)
-            b.base = resolve_base(repo, b.shas[-1], head_sha)
+            tip = b.shas[-1]
+            b.base = resolve_base(repo, tip, head_sha)
         head_tree = repo.tree("HEAD")
         try:
-            cfg = config_mod.load(repo, b.base)
+            cfg = load_settings(repo, tip)
         except config_mod.ConfigError as exc:
             return _compare([Finding("config", str(exc))], None, expect)
         cfg.kit_repository = spec.get("kit_repository", "anzellai/piv")
@@ -144,7 +149,7 @@ def run_fixture(path: str):
             lines = spec.get("releases", ["{{KIT_SHA}}\trefs/tags/v1.0.0"])
             fh.write("\n".join(b.sub(l) for l in lines) + "\n")
         ctx = context_mod.Context(
-            repo=repo, base=b.base, head="HEAD", cfg=cfg, kit_dir=KIT_DIR, kit_sha=b.kit_sha,
+            repo=repo, base=b.base, tip=tip, head="HEAD", cfg=cfg, kit_dir=KIT_DIR, kit_sha=b.kit_sha,
             kit_repository=cfg.kit_repository, pr=pr, comments=comments,
             release_shas=load_releases(rel_path), kit_self=spec.get("kit_self", False),
         )

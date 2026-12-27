@@ -1,0 +1,22 @@
+# The base trusted alice when the pull request branched. The base tip no longer does.
+# Settings come from the base tip, so alice's record does not count.
+[[base]]
+message = "chore: start"
+files = { "piv.toml" = "[review]\ntrusted = [\"alice\"]\n" }
+[[commits]]
+message = "feat: code"
+files = { "src/a.rs" = "x\n" }
+[[main_after]]
+message = "chore: stop trusting alice"
+files = { "piv.toml" = "[review]\ntrusted = []\n" }
+[pr]
+title = "feat: code"
+body = "Plan: docs/plans/x.md"
+[[comments]]
+author = "alice"
+association = "NONE"
+body = "```\npiv-review: final\nverdict: DONE\ntree: {{HEAD_TREE}}\ntier: R1\n```\n"
+[expect]
+tier = "R1"
+only = ["review-record"]
+fail = ["review-record"]

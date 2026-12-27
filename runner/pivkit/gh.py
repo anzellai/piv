@@ -10,6 +10,10 @@ class GhError(RuntimeError):
     pass
 
 
+class Forbidden(GhError):
+    """HTTP 403, such as rulesets on a private repository of a free organisation."""
+
+
 def api(path: str, paginate: bool = False, method: str = "GET", accept_404: bool = False):
     cmd = ["gh", "api", "-X", method, path]
     if paginate:
@@ -18,6 +22,8 @@ def api(path: str, paginate: bool = False, method: str = "GET", accept_404: bool
     if proc.returncode != 0:
         if accept_404 and ("404" in proc.stderr or "Not Found" in proc.stdout):
             return None
+        if "HTTP 403" in proc.stderr:
+            raise Forbidden(f"gh api {path}: HTTP 403")
         raise GhError(f"gh api {path}: {proc.stderr.strip() or proc.stdout.strip()[:300]}")
     data = json.loads(proc.stdout or "null")
     if paginate and isinstance(data, list) and data and isinstance(data[0], list):
