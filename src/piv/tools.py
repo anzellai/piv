@@ -1,6 +1,7 @@
 """Scanners: pinned by version and SHA-256, fetched on first use, cached by digest."""
 
 import hashlib
+import http.client
 import io
 import os
 import platform
@@ -101,7 +102,7 @@ def get(name: str) -> str:
             with urllib.request.urlopen(f"{mirror}/{url}", timeout=60) as resp:
                 data = resp.read()
             break
-        except (urllib.error.URLError, OSError) as e:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
             # A 4xx answer will not change on a retry.
             if attempt == 3 or (isinstance(e, urllib.error.HTTPError) and e.code < 500):
                 raise PivError(f"{name} {version}: download failed: {e}") from e
