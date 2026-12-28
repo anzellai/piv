@@ -449,6 +449,28 @@ class TestReview(Base):
                     self.r = saved
                     r.close()
 
+    def test_bot_swap_between_steps_needs_reviews(self):
+        two = "jobs:\n  t:\n    steps:\n      - uses: {}\n        with:\n          token: x\n      - uses: {}\n"
+        a, b = "actions/checkout@" + "a" * 40, "other/tool@" + "b" * 40
+        self.r.write(".github/workflows/ci.yml", two.format(a, b))
+        base = self.adopted()
+        self.bot_commit({".github/workflows/ci.yml": two.format("other/tool@" + "c" * 40, "actions/checkout@" + "d" * 40)})
+        self.assertIn("review.plan", self.run_check(base))
+
+    def test_bot_rule_on_github_needs_a_bot_opened_pull_request(self):
+        import json
+        from unittest import mock
+        self.r.write(".github/workflows/ci.yml", WF.format("actions/checkout@" + "a" * 40))
+        base = self.adopted()
+        self.bot_commit({".github/workflows/ci.yml": WF.format("actions/checkout@" + "b" * 40)})
+        event = os.path.join(self.r.tmp, "event.json")
+        for login, ok in (("dependabot[bot]", True), ("someone", False)):
+            with open(event, "w") as fh:
+                json.dump({"pull_request": {"user": {"login": login}}}, fh)
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_PATH": event}):
+                result = self.run_check(base)
+            self.assertEqual(result == [], ok, login)
+
     def test_bot_added_or_removed_step_needs_reviews(self):
         pin = "actions/checkout@" + "a" * 40
         self.r.write(".github/workflows/ci.yml", WF.format(pin))
