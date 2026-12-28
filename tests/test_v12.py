@@ -277,6 +277,11 @@ class TestRender(unittest.TestCase):
         self.assertIn("services:", render.github(s))
         self.assertIn("alias: postgres", render.gitlab(s))
 
+    def test_upgrade_runs_on_schedule_or_a_manual_default_branch_run(self):
+        text = render.github(config.Settings(branch="main"))
+        self.assertIn("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'", text)
+        self.assertIn("group: piv-upgrade", text)
+
     def test_kit_self_builds_from_source(self):
         text = render.github(config.Settings(kit_self=True))
         self.assertIn("build.py", text)
@@ -693,6 +698,25 @@ class TestScanners(Base):
             stages.containers(ctx, self.r.git, self.r.path, s)
 
 
+class TestHost(unittest.TestCase):
+    def test_a_push_to_the_default_branch_is_branch_mode(self):
+        from unittest import mock
+        from piv import host
+        r = Repo()
+        try:
+            r.write("a.md", "# a\n")
+            r.commit("docs: a")
+            env = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push", "GITHUB_REF_NAME": "main"}
+            with mock.patch.dict(os.environ, env):
+                self.assertEqual(host.detect(r.git, "main").mode, "branch")
+            env["GITHUB_REF_NAME"] = "piv/upgrade"
+            env["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+            with mock.patch.dict(os.environ, env):
+                self.assertEqual(host.detect(r.git, "main").mode, "change")
+        finally:
+            r.close()
+
+
 class TestDownload(unittest.TestCase):
     def test_a_reset_connection_is_retried(self):
         import io
@@ -716,6 +740,49 @@ class TestDownload(unittest.TestCase):
             path = tools.get("fake")
             self.assertEqual(Path(path).read_bytes(), data)
         self.assertEqual(len(calls), 3)
+
+    def run_get(self, fake):
+        from unittest import mock
+        from piv import tools
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {"PIV_CACHE": tmp}), \
+                mock.patch.dict(tools.MANIFEST, {"fake": ("1", {tools.plat(): ("x/y", "0" * 64, None)})}), \
+                mock.patch.object(tools.urllib.request, "urlopen", fake), \
+                mock.patch.object(tools.time, "sleep", lambda s: None):
+            tools.get("fake")
+
+    def test_a_4xx_is_not_retried_and_a_5xx_is(self):
+        import urllib.error
+        for code, tries in ((404, 1), (503, 4)):
+            calls = []
+
+            def fake(url, timeout, code=code):
+                calls.append(url)
+                raise urllib.error.HTTPError(url, code, "x", {}, None)
+            with self.assertRaises(PivError):
+                self.run_get(fake)
+            self.assertEqual(len(calls), tries, code)
+
+    def test_a_cut_body_is_retried(self):
+        import http.client
+        calls = []
+
+        class Cut:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                raise http.client.IncompleteRead(b"part")
+
+        def fake(url, timeout):
+            calls.append(url)
+            return Cut()
+        with self.assertRaises(PivError):
+            self.run_get(fake)
+        self.assertEqual(len(calls), 4)
 
     def test_a_checksum_mismatch_is_not_retried(self):
         import io

@@ -103,6 +103,11 @@ def _y(v: str) -> str:
     return json.dumps(v)
 
 
+def _ys(v: str) -> str:
+    # A single-quoted string for a GitHub expression. Branch names hold no quote.
+    return "'" + v.replace("'", "''") + "'"
+
+
 def _fetch_github() -> list[str]:
     return [
         "      - name: Fetch and verify piv",
@@ -183,9 +188,13 @@ def github(s: Settings) -> str:
     ]
     if not s.kit_self:
         out += [
-            "  # Weekly: open an upgrade pull request when the repository's PIV files drift.",
+            "  # Weekly, or on a manual run of the default branch: open an upgrade pull request when",
+            "  # the repository's PIV files drift.",
             "  upgrade:",
-            "    if: github.event_name == 'schedule'",
+            f"    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == {_ys('refs/heads/' + s.branch)})",
+            "    concurrency:",
+            "      group: piv-upgrade",
+            "      cancel-in-progress: false",
             "    runs-on: ubuntu-latest",
             "    timeout-minutes: 10",
             "    permissions:",
