@@ -24,8 +24,36 @@ CONTRACTS = {
         "upload": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
         "gitlab_image": "python:3.12-bookworm@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3",
         "cosign": ("3.1.7", "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe"),
+        "retry": False,
+    },
+    # 1.3: every download in the shim retries, because a runner's network drops now and then.
+    "1.3": {
+        "block": "agents-block-1.3.md",
+        "checkout": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+        "upload": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
+        "gitlab_image": "python:3.12-bookworm@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3",
+        "cosign": ("3.1.7", "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe"),
+        "retry": True,
     },
 }
+
+# The download command up to and including its output flag. 1.2 keeps its exact text.
+RETRY_CURL = "curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o"
+PLAIN_CURL = "curl -fsSLo"
+
+
+def _rev(indent: str, retry: bool) -> list[str]:
+    cmd = f'git ls-remote https://github.com/{KIT_REPO} refs/heads/{DIST_BRANCH} | cut -f1'
+    if not retry:
+        return [f'{indent}rev="$({cmd})"']
+    return [
+        f'{indent}rev=""',
+        f'{indent}for i in 1 2 3 4 5; do',
+        f'{indent}  rev="$({cmd})" && [ -n "$rev" ] && break',
+        f'{indent}  sleep 5',
+        f'{indent}done',
+        f'{indent}[ -n "$rev" ]',
+    ]
 
 
 def pins(s: Settings) -> dict:
@@ -108,20 +136,35 @@ def _ys(v: str) -> str:
     return "'" + v.replace("'", "''") + "'"
 
 
-def _fetch_github() -> list[str]:
-    return [
+def _fetch_github(retry: bool = False) -> list[str]:
+    curl = RETRY_CURL if retry else PLAIN_CURL
+    out = [
         "      - name: Fetch and verify piv",
         "        env:",
         "          GH_TOKEN: ${{ github.token }}",
         "        run: |",
         "          set -eu",
-        f'          rev="$(git ls-remote https://github.com/{KIT_REPO} refs/heads/{DIST_BRANCH} | cut -f1)"',
+        *_rev("          ", retry),
         f'          url="https://raw.githubusercontent.com/{KIT_REPO}/$rev/{CHANNEL}"',
-        '          curl -fsSLo "$RUNNER_TEMP/piv.pyz" "$url/piv.pyz"',
-        '          curl -fsSLo "$RUNNER_TEMP/piv.sigstore.json" "$url/piv.pyz.sigstore.json"',
-        '          gh attestation verify "$RUNNER_TEMP/piv.pyz" --bundle "$RUNNER_TEMP/piv.sigstore.json" \\',
-        f"            --repo {KIT_REPO} --signer-workflow {KIT_REPO}/{SIGNER_WORKFLOW} \\",
-        "            --source-ref refs/heads/main",
+        f'          {curl} "$RUNNER_TEMP/piv.pyz" "$url/piv.pyz"',
+        f'          {curl} "$RUNNER_TEMP/piv.sigstore.json" "$url/piv.pyz.sigstore.json"',
+    ]
+    verify = [
+        'gh attestation verify "$RUNNER_TEMP/piv.pyz" --bundle "$RUNNER_TEMP/piv.sigstore.json" \\',
+        f"  --repo {KIT_REPO} --signer-workflow {KIT_REPO}/{SIGNER_WORKFLOW} \\",
+        "  --source-ref refs/heads/main",
+    ]
+    if not retry:
+        return out + ["          " + verify[0], "            " + verify[1].lstrip(), "            " + verify[2].lstrip()]
+    # The check itself fetches signing roots over the network. A tampered file fails every try.
+    return out + [
+        "          for i in 1 2 3; do",
+        "            if " + verify[0],
+        "              " + verify[1].lstrip(),
+        "              " + verify[2].lstrip() + "; then break; fi",
+        '            [ "$i" = 3 ] && exit 1',
+        "            sleep 5",
+        "          done",
     ]
 
 
@@ -135,7 +178,7 @@ def _build_self() -> list[str]:
 def github(s: Settings) -> str:
     pin = pins(s)
     CHECKOUT, UPLOAD = pin["checkout"], pin["upload"]
-    fetch = _build_self() if s.kit_self else _fetch_github()
+    fetch = _build_self() if s.kit_self else _fetch_github(pins(s).get("retry", False))
     out = [
         "# PIV. Rendered by `piv adopt` from piv.toml. Do not edit: `piv validate` checks it.",
         "# The required check is `piv/validate`. Settings live in piv.toml.",
@@ -219,6 +262,8 @@ def gitlab(s: Settings) -> str:
     pin = pins(s)
     ver, sha = pin["cosign"]
     GITLAB_IMAGE = pin["gitlab_image"]
+    retry = pin.get("retry", False)
+    curl = RETRY_CURL if retry else PLAIN_CURL
     out = [
         "# PIV. Rendered by `piv adopt` from piv.toml. Do not edit: `piv validate` checks it.",
         "# Include it from .gitlab-ci.yml. Settings live in piv.toml.",
@@ -245,13 +290,13 @@ def gitlab(s: Settings) -> str:
         "    - |",
         "      set -eu",
         '      tmp="$(mktemp -d)"',
-        f'      curl -fsSLo "$tmp/cosign" "https://github.com/sigstore/cosign/releases/download/v{ver}/cosign-linux-amd64"',
+        f'      {curl} "$tmp/cosign" "https://github.com/sigstore/cosign/releases/download/v{ver}/cosign-linux-amd64"',
         f'      echo "{sha}  $tmp/cosign" | sha256sum -c -',
         '      chmod +x "$tmp/cosign"',
-        f'      rev="$(git ls-remote https://github.com/{KIT_REPO} refs/heads/{DIST_BRANCH} | cut -f1)"',
+        *_rev("      ", retry),
         f'      url="https://raw.githubusercontent.com/{KIT_REPO}/$rev/{CHANNEL}"',
-        '      curl -fsSLo "$tmp/piv.pyz" "$url/piv.pyz"',
-        '      curl -fsSLo "$tmp/piv.sigstore.json" "$url/piv.pyz.sigstore.json"',
+        f'      {curl} "$tmp/piv.pyz" "$url/piv.pyz"',
+        f'      {curl} "$tmp/piv.sigstore.json" "$url/piv.pyz.sigstore.json"',
         '      "$tmp/cosign" verify-blob-attestation --bundle "$tmp/piv.sigstore.json" --new-bundle-format \\',
         "        --type https://slsa.dev/provenance/v1 \\",
         "        --certificate-oidc-issuer https://token.actions.githubusercontent.com \\",
