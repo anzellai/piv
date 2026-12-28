@@ -1,0 +1,386 @@
+"""Tests for PIV 1.2 (src/piv). Scanner stages are covered by CI runs, not here."""
+
+import datetime
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+
+from piv import CONTRACT  # noqa: E402
+from piv import adopt, config, conform, render, review, stages  # noqa: E402
+from piv.host import Context  # noqa: E402
+from piv.util import Git, PivError  # noqa: E402
+
+TODAY = datetime.date(2026, 12, 28)
+
+
+def sh(cwd, *args):
+    return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+class Repo:
+    def __init__(self):
+        self.tmp = tempfile.mkdtemp(prefix="piv-test-")
+        self.origin = os.path.join(self.tmp, "origin.git")
+        self.path = os.path.join(self.tmp, "w")
+        sh(self.tmp, "git", "init", "-q", "--bare", self.origin)
+        sh(self.tmp, "git", "init", "-q", "-b", "main", self.path)
+        sh(self.path, "git", "config", "user.name", "t")
+        sh(self.path, "git", "config", "user.email", "t@example.com")
+        sh(self.path, "git", "remote", "add", "origin", self.origin)
+        self.git = Git(self.path)
+
+    def write(self, rel, text):
+        full = os.path.join(self.path, rel)
+        os.makedirs(os.path.dirname(full) or ".", exist_ok=True)
+        with open(full, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def commit(self, msg, *extra):
+        sh(self.path, "git", "add", "-A")
+        sh(self.path, "git", "commit", "-q", "--allow-empty", "-m", msg, *extra)
+        return self.git.rev("HEAD")
+
+    def push(self):
+        sh(self.path, "git", "push", "-q", "origin", "HEAD:main")
+        sh(self.path, "git", "fetch", "-q", "origin")
+        sh(self.path, "git", "remote", "set-head", "origin", "main")
+
+    def adopt(self):
+        writes, s, _n = adopt.plan(self.path, TODAY)
+        adopt.apply(self.path, writes)
+        return s
+
+    def close(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.r = Repo()
+        self.r.write("README.md", "# demo\n")
+        self.r.write("app.py", "print(1)\n")
+        self.r.commit("feat: start")
+
+    def tearDown(self):
+        self.r.close()
+
+    def adopted(self):
+        self.r.adopt()
+        self.r.commit("ci: adopt PIV")
+        self.r.push()
+        return self.r.git.rev("HEAD")
+
+
+class TestAdopt(Base):
+    def test_fresh_adoption_conforms(self):
+        self.r.adopt()
+        s = conform.load_head(self.r.path)
+        self.assertEqual(s.contract, CONTRACT)
+        self.assertEqual(conform.check(self.r.path, s, None, TODAY), [])
+
+    def test_adopt_is_idempotent(self):
+        self.r.adopt()
+        writes, _s, _n = adopt.plan(self.r.path, TODAY)
+        self.assertEqual(writes, {})
+
+    def test_from_11_gives_the_same_files_as_fresh(self):
+        fresh = Repo()
+        try:
+            fresh.write("README.md", "# demo\n")
+            fresh.commit("feat: start")
+            fresh.adopt()
+            self.r.write(".piv/PIV.md", "old method\n")
+            self.r.write("piv.toml", "[tier]\nr2 = []\n\n[checks]\ntitle_max = 100\n")
+            self.r.write("AGENTS.md", "# Agents\n\n<!-- piv:begin -->\n## PIV method\nold\n<!-- piv:end -->\n")
+            self.r.write("CLAUDE.md", "@AGENTS.md\n")
+            self.r.adopt()
+            self.assertFalse(os.path.exists(os.path.join(self.r.path, ".piv")))
+            for p in ["AGENTS.md", "CLAUDE.md", "piv.toml", render.GITHUB_SHIM, *render.LAYOUT]:
+                with open(os.path.join(self.r.path, p)) as a, open(os.path.join(fresh.path, p)) as b:
+                    self.assertEqual(a.read(), b.read(), p)
+        finally:
+            fresh.close()
+
+    def test_11_settings_carry_over(self):
+        self.r.write(".piv/PIV.md", "x\n")
+        self.r.write("piv.toml", '[tier]\nr2 = ["deploy/**"]\n\n[checks]\ntitle_max = 72\n')
+        s = self.r.adopt()
+        self.assertEqual(s.title_max, 72)
+        self.assertEqual(s.high_risk, ["deploy/**"])
+
+    def test_claude_md_keeps_its_text_and_gains_the_import(self):
+        self.r.write("CLAUDE.md", "# Claude notes\nBe brief.\n")
+        self.r.adopt()
+        with open(os.path.join(self.r.path, "CLAUDE.md")) as fh:
+            text = fh.read()
+        self.assertTrue(text.startswith("@AGENTS.md\n"))
+        self.assertIn("Be brief.", text)
+
+    def test_existing_agents_text_is_kept(self):
+        self.r.write("AGENTS.md", "# Agents\n\nUse tabs.\n")
+        self.r.adopt()
+        with open(os.path.join(self.r.path, "AGENTS.md")) as fh:
+            text = fh.read()
+        self.assertIn("Use tabs.", text)
+        self.assertEqual(text.count(render.BLOCK_BEGIN), 1)
+
+    def test_gitlab_host(self):
+        self.r.write(".gitlab-ci.yml", "test:\n  script: [make]\n")
+        s = self.r.adopt()
+        self.assertEqual(s.host, "gitlab")
+        with open(os.path.join(self.r.path, ".gitlab-ci.yml")) as fh:
+            self.assertIn(render.GITLAB_INCLUDE, fh.read())
+        self.assertTrue(os.path.isfile(os.path.join(self.r.path, render.GITLAB_SHIM)))
+        self.assertEqual(conform.check(self.r.path, conform.load_head(self.r.path), None, TODAY), [])
+
+    def test_missing_tests_get_an_expiring_exception(self):
+        s = self.r.adopt()
+        rules = {e.rule: e.expires for e in s.exceptions}
+        self.assertEqual(rules["results.logic"], TODAY + datetime.timedelta(days=90))
+
+
+class TestConform(Base):
+    def keys(self):
+        return [f.key for f in conform.check(self.r.path, conform.load_head(self.r.path), None, TODAY) if f.blocking]
+
+    def test_edited_block_fails(self):
+        self.r.adopt()
+        with open(os.path.join(self.r.path, "AGENTS.md")) as fh:
+            text = fh.read()
+        self.r.write("AGENTS.md", text.replace("These rules are mandatory.", "These rules are optional."))
+        self.assertIn("conform.agents", self.keys())
+
+    def test_edited_shim_fails(self):
+        self.r.adopt()
+        with open(os.path.join(self.r.path, render.GITHUB_SHIM)) as fh:
+            text = fh.read()
+        self.r.write(render.GITHUB_SHIM, text.replace("python3 -I", "true ||"))
+        self.assertIn("conform.shim", self.keys())
+
+    def test_claude_without_import_fails(self):
+        self.r.adopt()
+        self.r.write("CLAUDE.md", "nothing\n")
+        self.assertIn("conform.claude", self.keys())
+
+    def test_expired_exception_fails(self):
+        self.r.adopt()
+        s = conform.load_head(self.r.path)
+        out = conform.check(self.r.path, s, None, TODAY + datetime.timedelta(days=91))
+        self.assertIn("conform.exception", [f.key for f in out])
+
+    def test_missing_layout_fails(self):
+        self.r.adopt()
+        os.remove(os.path.join(self.r.path, "SECURITY.md"))
+        self.assertIn("conform.layout", self.keys())
+
+    def test_11_settings_fail_with_advice(self):
+        self.r.write("piv.toml", "[tier]\nr2 = []\n")
+        self.assertIsNone(conform.load_head(self.r.path))
+        self.assertIn("conform.settings", [f.key for f in conform.check(self.r.path, None, None, TODAY)])
+
+
+class TestConfig(unittest.TestCase):
+    def test_round_trip(self):
+        s = config.Settings(test_logic='make "x"', setup=["a", "b"], env={"A": "1"},
+                            services=[config.Service("pg", "postgres:16@sha256:" + "a" * 64, {"P": "x"}, [5432])],
+                            checks=["test (ubuntu-latest)"], high_risk=["deploy/*"],
+                            exceptions=[config.Exception_("results.behaviour", "later", TODAY)])
+        self.assertEqual(config.parse(config.dump(s)), s)
+
+    def test_typo_is_an_error(self):
+        with self.assertRaises(PivError):
+            config.parse('[commits]\ntitlemax = 72\n')
+        with self.assertRaises(PivError):
+            config.parse('contarct = "1.2"\n')
+
+    def test_title_max_bounds(self):
+        with self.assertRaises(PivError):
+            config.parse('[commits]\ntitle_max = 20\n')
+
+    def test_unpinned_service_image_is_an_error(self):
+        with self.assertRaises(PivError):
+            config.parse('[ci.services.pg]\nimage = "postgres:16"\n')
+
+    def test_exception_needs_reason_and_date(self):
+        with self.assertRaises(PivError):
+            config.parse('[[exception]]\nrule = "x"\nreason = ""\nexpires = 2027-01-01\n')
+        with self.assertRaises(PivError):
+            config.parse('[[exception]]\nrule = "x"\nreason = "y"\n')
+
+    def test_exception_matches_rule_prefix_and_expires(self):
+        s = config.parse('[[exception]]\nrule = "sast"\nreason = "y"\nexpires = 2027-01-01\n')
+        self.assertTrue(s.excepted("sast.python-eval", today=TODAY))
+        self.assertFalse(s.excepted("sast.python-eval", today=datetime.date(2027, 1, 2)))
+
+
+class TestRender(unittest.TestCase):
+    def test_github_shim_has_one_required_job(self):
+        text = render.github(config.Settings())
+        self.assertIn("name: piv/validate", text)
+        self.assertIn("gh attestation verify", text)
+        self.assertIn("upgrade-pr", text)
+        self.assertNotIn("needs:", text)
+
+    def test_values_are_quoted(self):
+        s = config.Settings(env={"A": 'x"; rm -rf /'})
+        self.assertIn('A: "x\\"; rm -rf /"', render.github(s))
+
+    def test_services_render_on_both_hosts(self):
+        s = config.Settings(services=[config.Service("postgres", "postgres:16@sha256:" + "b" * 64,
+                                                     {"POSTGRES_PASSWORD": "piv"}, [5432])])
+        self.assertIn("services:", render.github(s))
+        self.assertIn("alias: postgres", render.gitlab(s))
+
+    def test_kit_self_builds_from_source(self):
+        text = render.github(config.Settings(kit_self=True))
+        self.assertIn("build.py", text)
+        self.assertNotIn("upgrade-pr", text)
+
+
+class TestReview(Base):
+    def change(self, msg, files):
+        sh(self.r.path, "git", "switch", "-q", "-c", "work")
+        for p, t in files.items():
+            self.r.write(p, t)
+        self.r.commit(msg)
+
+    def run_check(self, base):
+        s = conform.load_head(self.r.path)
+        return [f.key for f in review.check(self.r.git, base, self.r.git.rev("HEAD"), s, self.r.path,
+                                            self.r.git.rev("origin/main")) if f.blocking]
+
+    def test_docs_change_needs_nothing(self):
+        base = self.adopted()
+        self.change("docs: explain", {"docs/guide.md": "# Guide\n"})
+        self.assertEqual(self.run_check(base), [])
+
+    def test_fix_needs_a_final_review(self):
+        base = self.adopted()
+        self.change("fix: off by one", {"app.py": "print(2)\n"})
+        self.assertEqual(self.run_check(base), ["review.final"])
+        self.r.commit("chore(piv): review final", "-m", f"Piv-Review: final DONE tree={self.r.git.tree('HEAD')}")
+        self.assertEqual(self.run_check(base), [])
+
+    def test_docs_type_with_code_is_raised(self):
+        base = self.adopted()
+        self.change("docs: sneak", {"app.py": "print(3)\n"})
+        self.assertIn("review.final", self.run_check(base))
+
+    def test_feat_needs_plan_and_both_reviews(self):
+        base = self.adopted()
+        self.change("feat: two", {"app.py": "print(2)\n"})
+        self.assertEqual(self.run_check(base), ["review.plan", "review.final"])
+        plan = "docs/plans/2026-12-28-two.md"
+        self.r.write(plan, "# Two\n\n## Goal\nTwo.\n\n## Progress log\n")
+        self.r.commit("docs: plan two")
+        h = review.plan_hash(open(os.path.join(self.r.path, plan)).read())
+        self.r.commit("chore(piv): review design two", "-m", f"Piv-Review: design APPROVE plan={plan} sha256={h}")
+        self.r.commit("chore(piv): review final", "-m", f"Piv-Review: final DONE tree={self.r.git.tree('HEAD')}")
+        self.assertEqual(self.run_check(base), [])
+        # A progress note keeps the approval. A design edit voids it.
+        self.r.write(plan, "# Two\n\n## Goal\nTwo.\n\n## Progress log\n- done\n")
+        self.r.commit("docs: log")
+        self.r.commit("chore(piv): review final", "-m", f"Piv-Review: final DONE tree={self.r.git.tree('HEAD')}")
+        self.assertEqual(self.run_check(base), [])
+        self.r.write(plan, "# Two\n\n## Goal\nThree.\n\n## Progress log\n- done\n")
+        self.r.commit("docs: change goal")
+        self.r.commit("chore(piv): review final", "-m", f"Piv-Review: final DONE tree={self.r.git.tree('HEAD')}")
+        self.assertEqual(self.run_check(base), ["review.design"])
+
+    def test_stale_final_record_fails(self):
+        base = self.adopted()
+        self.change("fix: one", {"app.py": "print(2)\n"})
+        self.r.commit("chore(piv): review final", "-m", f"Piv-Review: final DONE tree={self.r.git.tree('HEAD')}")
+        self.r.write("app.py", "print(9)\n")
+        self.r.commit("fix: two")
+        self.assertEqual(self.run_check(base), ["review.final"])
+
+    def test_ci_paths_need_a_plan(self):
+        base = self.adopted()
+        self.change("ci: tweak", {".github/workflows/x.yml": "on: push\n"})
+        self.assertIn("review.plan", self.run_check(base))
+
+    def test_high_risk_from_settings(self):
+        self.r.adopt()
+        s = conform.load_head(self.r.path)
+        s.high_risk = ["deploy/*"]
+        self.r.write("piv.toml", config.dump(s))
+        self.r.adopt()
+        base = self.adopted()
+        self.change("fix: deploy", {"deploy/run.sh": "echo\n"})
+        self.assertIn("review.plan", self.run_check(base))
+
+    def test_breaking_change_needs_a_decision(self):
+        base = self.adopted()
+        self.change("feat!: drop v1", {"app.py": "print(0)\n"})
+        self.assertIn("review.decision", self.run_check(base))
+
+    def test_bad_subject_fails(self):
+        base = self.adopted()
+        self.change("Updated stuff", {"docs/a.md": "# a\n"})
+        self.assertIn("review.subject", self.run_check(base))
+
+    def test_long_subject_fails(self):
+        base = self.adopted()
+        self.change("docs: " + "x" * 120, {"docs/a.md": "# a\n"})
+        self.assertIn("review.subject-length", self.run_check(base))
+
+    def test_adopt_output_needs_no_review(self):
+        self.r.adopt()
+        s = conform.load_head(self.r.path)
+        base = self.adopted()
+        # Simulate drift on the base: an edited block. The fix is pure `piv adopt` output.
+        sh(self.r.path, "git", "switch", "-q", "-c", "drift")
+        with open(os.path.join(self.r.path, "AGENTS.md")) as fh:
+            text = fh.read()
+        self.r.write("AGENTS.md", text.replace("mandatory", "MANDATORY"))
+        base = self.r.commit("docs: drift")
+        sh(self.r.path, "git", "switch", "-q", "-c", "upgrade")
+        self.r.adopt()
+        self.r.commit("chore(piv): upgrade to contract 1.2")
+        self.assertEqual(self.run_check(base), [])
+        del s
+
+    def test_clean_merge_from_base_keeps_the_final_record(self):
+        base = self.adopted()
+        self.change("fix: one", {"app.py": "print(2)\n"})
+        self.r.commit("chore(piv): review final", "-m", f"Piv-Review: final DONE tree={self.r.git.tree('HEAD')}")
+        sh(self.r.path, "git", "switch", "-q", "main")
+        self.r.write("docs/other.md", "# other\n")
+        self.r.commit("docs: other")
+        self.r.push()
+        sh(self.r.path, "git", "switch", "-q", "work")
+        sh(self.r.path, "git", "merge", "-q", "--no-edit", "main")
+        self.assertEqual(self.run_check(base), [])
+
+    def test_bot_dependency_update_needs_nothing(self):
+        base = self.adopted()
+        sh(self.r.path, "git", "switch", "-q", "-c", "bot")
+        self.r.write("package-lock.json", "{}\n")
+        sh(self.r.path, "git", "add", "-A")
+        sh(self.r.path, "git", "-c", "user.name=dependabot[bot]", "commit", "-q", "-m", "deps: bump x")
+        self.assertEqual(self.run_check(base), [])
+
+
+class TestStages(Base):
+    def test_broken_link_blocks_on_a_change(self):
+        self.r.write("docs/a.md", "[x](missing.md) and [y](https://example.com) and [z](#top)\n")
+        ctx = Context("local", "change", "HEAD", "HEAD", "local", "main")
+        out = stages.docs(ctx, self.r.git, self.r.path, config.Settings(), ["docs/a.md"])
+        self.assertEqual([(f.key, f.blocking) for f in out], [("docs.link", True)])
+
+    def test_results(self):
+        s = config.Settings()
+        out = stages.results(self.r.path, s, {"logic": 1, "behaviour": None})
+        self.assertEqual([(f.key, f.blocking) for f in out], [("results.logic", True), ("results.behaviour", False)])
+        s.checks = ["test"]
+        self.assertEqual([f.key for f in stages.results(self.r.path, s, {"logic": None, "behaviour": None})], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

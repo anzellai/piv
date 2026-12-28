@@ -1,0 +1,57 @@
+# Publish piv.pyz to the v1 channel on every merge to main. No tag and no release step.
+# The file gets a build provenance attestation signed by this workflow on main. Every
+# repository's CI verifies that signature before it runs piv.pyz.
+name: publish
+on:
+  push:
+    branches: [main]
+permissions: {}
+concurrency:
+  group: publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test
+        run: python3 -I -m unittest discover -s tests -p 'test_v12.py' -t .
+      - name: Build
+        run: |
+          set -eu
+          python3 -I build.py "$RUNNER_TEMP/piv.pyz"
+          python3 -I "$RUNNER_TEMP/piv.pyz" selftest
+      - name: Attest
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/piv.pyz
+      - name: Publish to the dist branch
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          GH_TOKEN: ${{ github.token }}
+          SRC_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          work="$RUNNER_TEMP/dist"
+          git init -q "$work"
+          cd "$work"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth 1 origin dist; then git checkout -q -B dist FETCH_HEAD; else git checkout -q --orphan dist; fi
+          mkdir -p v1
+          cp "$RUNNER_TEMP/piv.pyz" v1/piv.pyz
+          cp "$BUNDLE" v1/piv.pyz.sigstore.json
+          (cd v1 && sha256sum piv.pyz > piv.pyz.sha256)
+          printf '%s\n' "$SRC_SHA" > v1/SOURCE
+          printf '# dist\n\nBuilt by the publish workflow. Do not edit.\n' > README.md
+          git add -A
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit -q -m "chore(dist): publish ${SRC_SHA}"
+          git push -q origin HEAD:refs/heads/dist

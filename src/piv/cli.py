@@ -1,0 +1,327 @@
+"""The `piv` command line."""
+
+import argparse
+import datetime
+import hashlib
+import importlib.resources
+import json
+import os
+import subprocess
+import sys
+
+from . import CONTRACT, KIT_REPO, VERSION
+from . import adopt as adopt_mod
+from . import conform as conform_mod
+from . import config as config_mod
+from . import host as host_mod
+from . import render, review, stages
+from .util import Finding, Git, PivError, report, run as run_cmd
+
+STAGE_ORDER = ("conform", "review", "docs", "secrets", "deps", "sast", "ci", "containers", "sbom", "dast")
+
+
+def _root(path: str) -> str:
+    p = subprocess.run(["git", "-C", path, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if p.returncode != 0:
+        raise PivError(f"{path} is not a git repository")
+    return p.stdout.strip()
+
+
+def _digest() -> str:
+    me = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if me.endswith(".pyz") and os.path.isfile(me):
+        with open(me, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    return "source"
+
+
+def validate(root: str, ran: dict | None = None, only: list[str] | None = None) -> list[Finding]:
+    git = Git(root)
+    try:
+        head_s = conform_mod.load_head(root)
+    except PivError as e:
+        report([Finding("conform", "settings", str(e))])
+        return [Finding("conform", "settings", str(e))]
+    s = head_s or config_mod.Settings()
+    ctx = host_mod.detect(git, s.branch)
+    print(f"piv {VERSION} contract {CONTRACT} ({_digest()[:16]}): {ctx.host} {ctx.mode} at {ctx.head[:12]}"
+          + (f", base {ctx.base[:12]}" if ctx.base else ""))
+    base_s = None
+    base_tip = None
+    if ctx.mode == "change" and ctx.base:
+        raw = git.show(ctx.base, config_mod.PATH)
+        try:
+            base_s = config_mod.parse(raw) if raw and b"[tier]" not in raw else None
+        except PivError:
+            base_s = None
+        target = ctx.default_branch
+        base_tip = git.rev(f"refs/remotes/origin/{target}") or git.rev(target)
+    changed = [p for _st, p in git.changed(ctx.base, ctx.head)] if ctx.mode == "change" and ctx.base else []
+    findings: list[Finding] = []
+    want = set(only or STAGE_ORDER)
+    for stage in STAGE_ORDER:
+        if stage not in want:
+            continue
+        try:
+            if stage == "conform":
+                findings += conform_mod.check(root, head_s, base_s)
+            elif stage == "review":
+                if ctx.mode == "change" and ctx.base and ctx.base != ctx.head:
+                    findings += review.check(git, ctx.base, ctx.head, s, root, base_tip)
+            elif stage == "docs":
+                findings += stages.docs(ctx, git, root, s, changed)
+            elif stage == "secrets":
+                findings += stages.secrets(ctx, git, root, s)
+            elif stage == "deps":
+                findings += stages.deps(ctx, git, root, s)
+            elif stage == "sast":
+                findings += stages.sast(ctx, git, root, s)
+            elif stage == "ci":
+                findings += stages.ci(ctx, git, root, s)
+            elif stage == "containers":
+                findings += stages.containers(ctx, git, root, s)
+            elif stage == "sbom":
+                findings += stages.sbom(ctx, root)
+            elif stage == "dast":
+                findings += stages.dast(ctx, root, s)
+        except PivError as e:
+            findings.append(Finding(stage, "error", str(e)))
+    if ran is not None:
+        findings += stages.results(root, s, ran)
+    for f in findings:
+        if f.blocking and s.excepted(f.key, f.path):
+            f.blocking = False
+            f.message += " (excepted in piv.toml)"
+    return findings
+
+
+def _sh(command: str, root: str, label: str) -> int:
+    print(f"::group::{label}" if os.environ.get("GITHUB_ACTIONS") else f"--- {label}: {command}", flush=True)
+    env = dict(os.environ, PIV_OUT=os.path.join(root, stages.OUT))
+    code = subprocess.run(["sh", "-ec", command], cwd=root, env=env).returncode
+    if os.environ.get("GITHUB_ACTIONS"):
+        print("::endgroup::", flush=True)
+    print(f"--- {label}: exit {code}", flush=True)
+    return code
+
+
+def cmd_run(args) -> int:
+    root = _root(args.repo)
+    try:
+        s = conform_mod.load_head(root) or config_mod.Settings()
+    except PivError:
+        s = config_mod.Settings()
+    os.makedirs(os.path.join(root, stages.OUT), exist_ok=True)
+    ran: dict[str, int | None] = {"logic": None, "behaviour": None}
+    setup_failed = False
+    for i, c in enumerate(s.setup, 1):
+        if _sh(c, root, f"setup {i}") != 0:
+            setup_failed = True
+            break
+    for stage, c in (("logic", s.test_logic), ("behaviour", s.test_behaviour)):
+        if c:
+            ran[stage] = 1 if setup_failed else _sh(c, root, f"test-{stage}")
+    findings = validate(root, ran)
+    if setup_failed:
+        findings.append(Finding("results", "setup", "a [ci] setup command failed"))
+    report(findings)
+    return 1 if any(f.blocking for f in findings) else 0
+
+
+def cmd_validate(args) -> int:
+    root = _root(args.repo)
+    findings = validate(root, None, args.stage or None)
+    report(findings)
+    return 1 if any(f.blocking for f in findings) else 0
+
+
+def cmd_adopt(args) -> int:
+    root = _root(args.repo)
+    writes, s, notes = adopt_mod.plan(root)
+    if args.check:
+        if not writes:
+            print(f"piv: up to date with contract {CONTRACT}")
+            return 0
+        for p, t in sorted(writes.items()):
+            print(f"drift: {p} {'(delete)' if t is None else ''}".rstrip())
+        print("piv: run `piv adopt` and commit the result")
+        return 1
+    adopt_mod.apply(root, writes)
+    for p, t in sorted(writes.items()):
+        print(f"{'deleted' if t is None else 'wrote'} {p}")
+    for n in notes:
+        print(f"note: {n}")
+    if not writes:
+        print(f"piv: already at contract {CONTRACT}")
+    return 0
+
+
+def cmd_guide(args) -> int:
+    base = importlib.resources.files("piv").joinpath("guide")
+    topic = args.topic or "index"
+    f = base.joinpath(f"{topic}.md")
+    if not f.is_file():
+        names = sorted(x.name[:-3] for x in base.iterdir() if x.name.endswith(".md"))
+        print(f"piv: no guide topic {topic!r}. Topics: {', '.join(names)}", file=sys.stderr)
+        return 2
+    print(f.read_text("utf-8"), end="")
+    return 0
+
+
+def cmd_record(args) -> int:
+    root = _root(args.repo)
+    git = Git(root)
+    by = args.by or os.environ.get("PIV_REVIEWER") or "agent"
+    date = datetime.date.today().isoformat()
+    if git("status", "--porcelain", "--untracked-files=no").stdout.strip():
+        raise PivError("commit or stash your changes first: the record names the committed state")
+    if args.kind == "design":
+        if not args.plan:
+            raise PivError("name the plan: piv record design docs/plans/<file>.md")
+        rel = os.path.relpath(os.path.abspath(args.plan), root)
+        text = git.show("HEAD", rel)
+        if text is None:
+            raise PivError(f"{rel} is not committed at HEAD")
+        h = review.plan_hash(text.decode("utf-8"))
+        subject = f"chore(piv): review design {os.path.basename(rel)[:-3]}"[:72]
+        trailer = f"Piv-Review: design APPROVE plan={rel} sha256={h} by={by} date={date}"
+    else:
+        subject = "chore(piv): review final"
+        trailer = f"Piv-Review: final DONE tree={git.tree('HEAD')} by={by} date={date}"
+    git("commit", "--allow-empty", "--no-verify", "-q", "-m", subject, "-m", trailer)
+    print(trailer)
+    return 0
+
+
+def _gh(*args, input=None, check=True):
+    return run_cmd(["gh", *args], input=input, check=check)
+
+
+def cmd_protect(args) -> int:
+    root = _root(args.repo)
+    s = conform_mod.load_head(root) or config_mod.Settings()
+    if s.host == "gitlab":
+        print("GitLab: set Settings > Merge requests > 'Pipelines must succeed', and protect the default branch.")
+        return 0
+    repo = args.slug or run_cmd(["gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"],
+                                check=True).stdout.strip()
+    checks = [{"context": "piv/validate", "integration_id": 15368}] + [
+        {"context": c, "integration_id": 15368} for c in s.checks]
+    names = {c["context"] for c in checks}
+    rulesets = json.loads(_gh("api", f"repos/{repo}/rulesets").stdout or "[]")
+    target = None
+    for rs in rulesets:
+        full = json.loads(_gh("api", f"repos/{repo}/rulesets/{rs['id']}").stdout)
+        if full.get("target") != "branch" or full.get("source_type") != "Repository":
+            continue
+        if any(r["type"] == "required_status_checks" for r in full.get("rules", [])):
+            target = full
+            break
+    if target is None:
+        body = {"name": "PIV main", "target": "branch", "enforcement": "active",
+                "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+                "rules": [{"type": "deletion"}, {"type": "non_fast_forward"},
+                          {"type": "required_status_checks", "parameters": {
+                              "strict_required_status_checks_policy": False,
+                              "required_status_checks": checks}}]}
+        _gh("api", "-X", "POST", f"repos/{repo}/rulesets", "--input", "-", input=json.dumps(body))
+        print(f"{repo}: created ruleset PIV main requiring {', '.join(sorted(names))}")
+    else:
+        rules = []
+        for r in target["rules"]:
+            if r["type"] == "required_status_checks":
+                keep = [c for c in r["parameters"]["required_status_checks"]
+                        if c["context"] not in ("piv / rules", "piv / scan") and c["context"] not in names]
+                r["parameters"]["required_status_checks"] = keep + checks
+            rules.append(r)
+        body = {k: target[k] for k in ("name", "target", "enforcement", "conditions", "bypass_actors") if k in target}
+        body["rules"] = rules
+        _gh("api", "-X", "PUT", f"repos/{repo}/rulesets/{target['id']}", "--input", "-", input=json.dumps(body))
+        print(f"{repo}: ruleset {target['name']} now requires {', '.join(sorted(names))}")
+    # The weekly upgrade job opens and merges its own pull requests.
+    _gh("api", "-X", "PATCH", f"repos/{repo}", "-F", "allow_auto_merge=true", "--silent")
+    _gh("api", "-X", "PUT", f"repos/{repo}/actions/permissions/workflow", "-f", "default_workflow_permissions=read",
+        "-F", "can_approve_pull_request_reviews=true", "--silent")
+    print(f"{repo}: auto-merge on; GitHub Actions may open pull requests")
+    return 0
+
+
+def cmd_upgrade_pr(args) -> int:
+    """GitHub, weekly: open and auto-merge one pull request when the PIV files drift."""
+    root = _root(args.repo)
+    git = Git(root)
+    writes, s, _notes = adopt_mod.plan(root)
+    if not writes:
+        print(f"piv: up to date with contract {CONTRACT}")
+        return 0
+    path, _text = render.shim(s)
+    if any(p.startswith(".github/workflows/") for p in writes):
+        # The built-in token cannot change workflow files. An agent applies this one.
+        print(f"::warning title=piv upgrade::{path} must change; the next agent task runs `piv adopt`")
+        return 0
+    digest = hashlib.sha256(json.dumps(writes, sort_keys=True).encode()).hexdigest()[:8]
+    branch = f"piv/upgrade-{CONTRACT}-{digest}"
+    if git("ls-remote", "--exit-code", "--heads", "origin", branch, check=False).returncode == 0:
+        print(f"piv: {branch} already exists")
+        return 0
+    git("switch", "-q", "-c", branch)
+    adopt_mod.apply(root, writes)
+    git("add", "-A", "--", *writes.keys())
+    git("-c", "user.name=github-actions[bot]",
+        "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+        "commit", "-q", "-m", f"chore(piv): upgrade to contract {CONTRACT}")
+    git("push", "-q", "origin", f"HEAD:refs/heads/{branch}")
+    title = f"chore(piv): upgrade to contract {CONTRACT}"
+    body = ("Opened by the weekly PIV job. The diff is exactly what `piv adopt` writes, "
+            "so `piv/validate` accepts it without reviews. It merges when the check is green.")
+    _gh("pr", "create", "--base", s.branch, "--head", branch, "--title", title, "--body", body)
+    _gh("workflow", "run", "piv.yml", "--ref", branch)
+    _gh("pr", "merge", branch, "--auto", "--squash")
+    print(f"piv: opened {branch}")
+    return 0
+
+
+def cmd_selftest(args) -> int:
+    s = config_mod.Settings(test_logic="make test")
+    assert config_mod.parse(config_mod.dump(s)) == s, "piv.toml does not round-trip"
+    for host in config_mod.HOSTS:
+        s.host = host
+        path, text = render.shim(s)
+        assert text.endswith("\n") and "piv/validate" in text, path
+    assert render.split_block(render.agents(None, s))[1] == render.block(s)
+    print(f"piv {VERSION}: selftest passed")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    p = argparse.ArgumentParser(prog="piv", description=f"PIV {VERSION}, contract {CONTRACT}. https://github.com/{KIT_REPO}")
+    p.add_argument("--repo", default=".", help="the repository, default the current folder")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("run", help="run the setup and test commands from piv.toml, then validate")
+    v = sub.add_parser("validate", help="check the contract, the change type, reviews and security")
+    v.add_argument("--stage", action="append", choices=STAGE_ORDER)
+    a = sub.add_parser("adopt", help="bring the repository to the current contract")
+    a.add_argument("--check", action="store_true", help="only report drift")
+    g = sub.add_parser("guide", help="print the method")
+    g.add_argument("topic", nargs="?")
+    r = sub.add_parser("record", help="commit a review record")
+    r.add_argument("kind", choices=("design", "final"))
+    r.add_argument("plan", nargs="?")
+    r.add_argument("--by", help="the reviewing agent and model")
+    pr = sub.add_parser("protect", help="require piv/validate on the default branch")
+    pr.add_argument("--slug", help="owner/name, default from the clone")
+    sub.add_parser("upgrade-pr", help="CI only: open the upgrade pull request when files drift")
+    sub.add_parser("selftest", help="check that this piv works")
+    sub.add_parser("version")
+    args = p.parse_args(argv)
+    handlers = {"run": cmd_run, "validate": cmd_validate, "adopt": cmd_adopt, "guide": cmd_guide,
+                "record": cmd_record, "protect": cmd_protect, "upgrade-pr": cmd_upgrade_pr,
+                "selftest": cmd_selftest}
+    if args.cmd == "version":
+        print(f"piv {VERSION} contract {CONTRACT}")
+        return 0
+    try:
+        return handlers[args.cmd](args)
+    except PivError as e:
+        print(f"piv: {e}", file=sys.stderr)
+        return 2
