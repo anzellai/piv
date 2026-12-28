@@ -7,6 +7,8 @@ import platform
 import shutil
 import stat
 import tarfile
+import time
+import urllib.error
 import urllib.request
 
 from .util import PivError
@@ -93,8 +95,17 @@ def get(name: str) -> str:
                     return target
         os.remove(target)
     mirror = os.environ.get("PIV_MIRROR", GH).rstrip("/")
-    with urllib.request.urlopen(f"{mirror}/{url}", timeout=120) as resp:
-        data = resp.read()
+    # A runner's network drops now and then. Retry the download, never a checksum mismatch.
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(f"{mirror}/{url}", timeout=60) as resp:
+                data = resp.read()
+            break
+        except (urllib.error.URLError, OSError) as e:
+            # A 4xx answer will not change on a retry.
+            if attempt == 3 or (isinstance(e, urllib.error.HTTPError) and e.code < 500):
+                raise PivError(f"{name} {version}: download failed: {e}") from e
+            time.sleep(2 ** attempt * 3)
     got = hashlib.sha256(data).hexdigest()
     if got != sha:
         raise PivError(f"{name} {version}: SHA-256 mismatch, got {got}")

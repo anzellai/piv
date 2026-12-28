@@ -19,6 +19,7 @@ from piv.util import Git, PivError  # noqa: E402
 TODAY = datetime.date(2026, 12, 28)
 
 
+
 def sh(cwd, *args):
     return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
@@ -690,6 +691,48 @@ class TestScanners(Base):
         ctx, s = self.change({"Dockerfile": "FROM alpine:3.21\n"})
         with mock.patch.object(tools, "get", lambda name: stub), self.assertRaises(PivError):
             stages.containers(ctx, self.r.git, self.r.path, s)
+
+
+class TestDownload(unittest.TestCase):
+    def test_a_reset_connection_is_retried(self):
+        import io
+        import urllib.error
+        from unittest import mock
+        from piv import tools
+        data = b"binary"
+        sha = __import__("hashlib").sha256(data).hexdigest()
+        calls = []
+
+        def fake(url, timeout):
+            calls.append(url)
+            if len(calls) < 3:
+                raise urllib.error.URLError(ConnectionResetError(104, "reset"))
+            return io.BytesIO(data)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {"PIV_CACHE": tmp}), \
+                mock.patch.dict(tools.MANIFEST, {"fake": ("1", {tools.plat(): ("x/y", sha, None)})}), \
+                mock.patch.object(tools.urllib.request, "urlopen", fake), \
+                mock.patch.object(tools.time, "sleep", lambda s: None):
+            path = tools.get("fake")
+            self.assertEqual(Path(path).read_bytes(), data)
+        self.assertEqual(len(calls), 3)
+
+    def test_a_checksum_mismatch_is_not_retried(self):
+        import io
+        from unittest import mock
+        from piv import tools
+        calls = []
+
+        def fake(url, timeout):
+            calls.append(url)
+            return io.BytesIO(b"other")
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {"PIV_CACHE": tmp}), \
+                mock.patch.dict(tools.MANIFEST, {"fake": ("1", {tools.plat(): ("x/y", "0" * 64, None)})}), \
+                mock.patch.object(tools.urllib.request, "urlopen", fake):
+            with self.assertRaises(PivError):
+                tools.get("fake")
+        self.assertEqual(len(calls), 1)
 
 
 class TestBuild(unittest.TestCase):
