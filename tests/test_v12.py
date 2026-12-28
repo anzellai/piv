@@ -509,12 +509,25 @@ class TestCommands(Base):
         self.r.commit("docs: drift")
         self.r.push()
 
+    def test_upgrade_pr_approves_its_held_runs(self):
+        from unittest import mock
+        from piv import cli
+        self.drift()
+        gh = FakeGh([("status=action_required", "[11, 12]"), ("rules/branches", "[\"piv/validate\"]")])
+        with mock.patch.object(cli, "_gh", gh), mock.patch.object(cli.time, "sleep", lambda s: None), \
+                mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
+            self.assertEqual(cli.cmd_upgrade_pr(self.args()), 0)
+        approved = [a[3] for a, _ in gh.calls if len(a) > 3 and a[3].endswith("/approve")]
+        self.assertEqual(approved, ["repos/o/r/actions/runs/11/approve", "repos/o/r/actions/runs/12/approve"])
+        self.assertFalse(any(a[:2] == ("workflow", "run") for a, _ in gh.calls))
+
     def test_upgrade_pr_starts_only_named_workflows(self):
         from unittest import mock
         from piv import cli
         self.drift()
         gh = FakeGh([("rules/branches", "[\"piv/validate\",\"test\"]")])
-        with mock.patch.object(cli, "_gh", gh), mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
+        with mock.patch.object(cli, "_gh", gh), mock.patch.object(cli.time, "sleep", lambda s: None), \
+                mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
             self.assertEqual(cli.cmd_upgrade_pr(self.args()), 0)
         runs = [a[2] for a, _ in gh.calls if a[:2] == ("workflow", "run")]
         self.assertEqual(runs, ["piv.yml", "ci.yml"])
@@ -531,7 +544,8 @@ class TestCommands(Base):
         from piv import cli
         self.drift()
         gh = FakeGh([("rules/branches", "[]")])
-        with mock.patch.object(cli, "_gh", gh), mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
+        with mock.patch.object(cli, "_gh", gh), mock.patch.object(cli.time, "sleep", lambda s: None), \
+                mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
             cli.cmd_upgrade_pr(self.args())
         self.assertFalse(any(a[:2] == ("pr", "merge") for a, _ in gh.calls))
 

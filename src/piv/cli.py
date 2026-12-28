@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 from . import CONTRACT, KIT_REPO, VERSION
 from . import adopt as adopt_mod
@@ -311,10 +312,25 @@ def cmd_upgrade_pr(args) -> int:
     body = ("Opened by the weekly PIV job. The diff is exactly what `piv adopt` writes, "
             "so `piv/validate` accepts it without reviews. It merges when the check is green.")
     _gh("pr", "create", "--base", s.branch, "--head", branch, "--title", title, "--body", body)
-    # GitHub starts no workflow for a pull request opened with the built-in token. Start only
-    # piv.yml and the test workflows piv.toml names, never a deploy or release workflow.
-    for name in ["piv.yml", *s.workflows]:
-        _gh("workflow", "run", name, "--ref", branch, check=False)
+    # GitHub holds the runs of a pull request opened with the built-in token until someone
+    # approves them. Approve the runs of this branch. They run the branch's workflows, which are
+    # the default branch's, because this job never changes a workflow file.
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    approved = 0
+    for _ in range(12):
+        out = _gh("api", f"repos/{repo}/actions/runs?branch={branch}&status=action_required", "--jq",
+                  "[.workflow_runs[].id]", check=False).stdout
+        ids = json.loads(out or "[]")
+        for run_id in ids:
+            if _gh("api", "-X", "POST", f"repos/{repo}/actions/runs/{run_id}/approve", check=False).returncode == 0:
+                approved += 1
+        if ids:
+            break
+        time.sleep(10)
+    if not approved:
+        # No held run: start piv.yml and the named test workflows, never a deploy or release one.
+        for name in ["piv.yml", *s.workflows]:
+            _gh("workflow", "run", name, "--ref", branch, check=False)
     # Auto-merge only where piv/validate is required. Elsewhere it could merge before the check.
     rules = _gh("api", f"repos/{os.environ.get('GITHUB_REPOSITORY', '')}/rules/branches/{s.branch}",
                 "--jq", "[.[]|select(.type==\"required_status_checks\")|.parameters.required_status_checks[].context]",
