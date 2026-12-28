@@ -243,16 +243,15 @@ def check(git: Git, base: str, head: str, s: config_mod.Settings, root: str,
         if len(c["parents"]) > 1:
             continue
         subj = c["subject"]
-        # Bots choose their own subjects. The subject rules are for people.
-        if c["author"] in BOTS:
-            continue
-        if not SUBJECT.match(subj):
-            out.append(Finding("review", "subject", f"commit {c['sha'][:7]} subject is not a Conventional Commit: {subj[:80]!r}"))
-        elif SUBJECT.match(subj).group("type") not in TYPES:
-            out.append(Finding("review", "subject", f"commit {c['sha'][:7]} uses unknown type {SUBJECT.match(subj).group('type')!r}"))
-        # Bot titles name packages and groups, so they can run long. The length rule is for people.
-        if len(subj) > s.title_max and c["author"] not in BOTS:
-            out.append(Finding("review", "subject-length", f"commit {c['sha'][:7]} subject has {len(subj)} characters, more than {s.title_max}"))
+        # Bots choose their own subjects, so the subject rules are for people only. Every other
+        # commit rule, such as attribution, applies to bots too.
+        if c["author"] not in BOTS:
+            if not SUBJECT.match(subj):
+                out.append(Finding("review", "subject", f"commit {c['sha'][:7]} subject is not a Conventional Commit: {subj[:80]!r}"))
+            elif SUBJECT.match(subj).group("type") not in TYPES:
+                out.append(Finding("review", "subject", f"commit {c['sha'][:7]} uses unknown type {SUBJECT.match(subj).group('type')!r}"))
+            if len(subj) > s.title_max:
+                out.append(Finding("review", "subject-length", f"commit {c['sha'][:7]} subject has {len(subj)} characters, more than {s.title_max}"))
         if s.no_attribution and re.search(r"^(Co-Authored-By:.*(claude|anthropic|openai|copilot|gemini|cursor)|.*Generated with)", c["message"], re.M | re.I):
             out.append(Finding("review", "attribution", f"commit {c['sha'][:7]} carries an AI attribution line"))
     changed = [p for _st, p in git.changed(base, head)]

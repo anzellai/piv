@@ -50,7 +50,7 @@ def _rev(indent: str, retry: bool) -> list[str]:
         f'{indent}rev=""',
         f'{indent}for i in 1 2 3 4 5; do',
         f'{indent}  rev="$({cmd})" && [ -n "$rev" ] && break',
-        f'{indent}  sleep 5',
+        f'{indent}  [ "$i" = 5 ] || sleep 5',
         f'{indent}done',
         f'{indent}[ -n "$rev" ]',
     ]

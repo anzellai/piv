@@ -540,6 +540,20 @@ class TestReview(Base):
                         msg="Bump actions/setup-go from 6.5.0 to 7.1.0 in /.github/actions/setup")
         self.assertEqual(self.run_check(base), [])
 
+    def test_bot_author_does_not_skip_the_attribution_rule(self):
+        self.r.adopt()
+        st = conform.load_head(self.r.path)
+        st.no_attribution = True
+        self.r.write("piv.toml", config.dump(st))
+        self.r.adopt()
+        base = self.adopted()
+        sh(self.r.path, "git", "switch", "-q", "-c", "bot")
+        self.r.write("package-lock.json", "{}\n")
+        sh(self.r.path, "git", "add", "-A")
+        sh(self.r.path, "git", "-c", "user.name=dependabot[bot]", "commit", "-q", "-m", "Bump x",
+           "-m", "Co-Authored-By: Claude <noreply@anthropic.com>")
+        self.assertIn("review.attribution", self.run_check(base))
+
     def test_person_plain_title_still_fails(self):
         base = self.adopted()
         sh(self.r.path, "git", "switch", "-q", "-c", "me")
