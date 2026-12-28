@@ -1,0 +1,87 @@
+# PIV's own Opengrep rules. Written for this kit. Only ERROR findings block, and only when new.
+rules:
+  - id: pipe-to-shell
+    message: A downloaded script runs without a checksum. Download it, verify its SHA-256, then run it.
+    severity: WARNING
+    languages: [generic]
+    paths:
+      include: ["*.yml", "*.yaml", "*.sh", "Makefile", "Dockerfile*"]
+    pattern-regex: (curl|wget)\b[^\n|]*\|\s*(sudo\s+)?(ba|z)?sh\b
+
+  - id: tls-verify-off
+    message: TLS certificate checks are turned off. An attacker on the network can read and change the traffic.
+    severity: ERROR
+    languages: [generic]
+    paths:
+      exclude: ["*.md", "tests/*", "test/*"]
+    pattern-regex: (verify\s*=\s*False|InsecureSkipVerify\s*:\s*true|danger_accept_invalid_certs\(\s*true\s*\)|rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0)
+
+  - id: python-shell-true
+    message: A shell command is built from data. Pass a list of arguments without shell=True.
+    severity: ERROR
+    languages: [python]
+    patterns:
+      - pattern: subprocess.$F(..., shell=True, ...)
+      - pattern-not: subprocess.$F("...", ..., shell=True, ...)
+
+  - id: python-unsafe-load
+    message: This loader can run code from its input. Use yaml.safe_load or a data-only format.
+    severity: ERROR
+    languages: [python]
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: yaml.load($X)
+      - pattern: yaml.unsafe_load(...)
+
+  - id: python-eval
+    message: eval or exec runs text as code. Parse the data instead.
+    severity: ERROR
+    languages: [python]
+    pattern-either:
+      - pattern: eval($X)
+      - pattern: exec($X)
+
+  - id: js-eval
+    message: eval or new Function runs text as code. Parse the data instead.
+    severity: ERROR
+    languages: [javascript, typescript]
+    pattern-either:
+      - pattern: eval($X)
+      - pattern: new Function(...)
+
+  - id: js-inner-html
+    message: Setting innerHTML from data allows script injection. Use textContent or a sanitiser.
+    severity: WARNING
+    languages: [javascript, typescript]
+    patterns:
+      - pattern: $EL.innerHTML = $X
+      - pattern-not: $EL.innerHTML = "..."
+
+  - id: js-exec-template
+    message: A shell command is built from data. Use execFile with an argument list.
+    severity: ERROR
+    languages: [javascript, typescript]
+    pattern-either:
+      - pattern: $CP.exec(`...${$X}...`, ...)
+      - pattern: $CP.execSync(`...${$X}...`, ...)
+
+  - id: go-shell-concat
+    message: A shell command is built from data. Pass arguments to exec.Command without a shell.
+    severity: ERROR
+    languages: [go]
+    pattern-either:
+      - pattern: exec.Command("sh", "-c", $A + $B)
+      - pattern: exec.Command("bash", "-c", $A + $B)
+      - pattern: exec.Command("sh", "-c", fmt.Sprintf(...))
+      - pattern: exec.Command("bash", "-c", fmt.Sprintf(...))
+
+  - id: sql-concat
+    message: SQL is built by string formatting. Use bound parameters.
+    severity: WARNING
+    languages: [python, javascript, typescript, go]
+    pattern-either:
+      - pattern: $DB.execute("..." + $X, ...)
+      - pattern: $DB.execute(f"...", ...)
+      - pattern: $DB.query(`...${$X}...`, ...)
+      - pattern: $DB.Query(fmt.Sprintf(...), ...)
+      - pattern: $DB.Exec(fmt.Sprintf(...), ...)

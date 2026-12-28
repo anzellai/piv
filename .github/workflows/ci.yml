@@ -44,6 +44,11 @@ jobs:
           echo "$bin" >> "$GITHUB_PATH"
       - name: Selftest
         run: python3 -I runner/piv selftest -v
+      - name: Build piv.pyz (1.2) and run its selftest
+        run: |
+          set -eu
+          python3 -I build.py "$RUNNER_TEMP/piv.pyz"
+          python3 -I "$RUNNER_TEMP/piv.pyz" selftest
       - name: Mutants
         env:
           PIV_REQUIRE_SCANNERS: "1"
