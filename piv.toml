@@ -22,7 +22,7 @@ timeout = 30
 
 [paths]
 # More paths that need a plan and both reviews.
-high_risk = ["src/*", "build.py", "tests/*"]
+high_risk = ["src/*", "build.py", "tests/*", "scripts/*"]
 
 [commits]
 title_max = 72
