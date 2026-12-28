@@ -413,6 +413,33 @@ class TestReview(Base):
         out = cli.validate(self.r.path, None, ["review"])
         self.assertIn("review.base", [f.key for f in out if f.blocking])
 
+    def bot_commit(self, files, msg="deps: bump actions/checkout"):
+        sh(self.r.path, "git", "switch", "-q", "-c", "bot")
+        for p, t in files.items():
+            self.r.write(p, t)
+        sh(self.r.path, "git", "add", "-A")
+        sh(self.r.path, "git", "-c", "user.name=dependabot[bot]", "commit", "-q", "-m", msg)
+
+    def test_bot_action_pin_bump_needs_nothing(self):
+        self.r.write(".github/workflows/ci.yml", "jobs:\n  t:\n    steps:\n      - uses: actions/checkout@aaaa # v6\n      - run: make\n")
+        base = self.adopted()
+        self.bot_commit({".github/workflows/ci.yml": "jobs:\n  t:\n    steps:\n      - uses: actions/checkout@bbbb # v7\n      - run: make\n"})
+        self.assertEqual(self.run_check(base), [])
+
+    def test_bot_workflow_change_beyond_pins_needs_reviews(self):
+        self.r.write(".github/workflows/ci.yml", "jobs:\n  t:\n    steps:\n      - uses: actions/checkout@aaaa # v6\n      - run: make\n")
+        base = self.adopted()
+        self.bot_commit({".github/workflows/ci.yml": "jobs:\n  t:\n    steps:\n      - uses: actions/checkout@bbbb # v7\n      - run: curl x | sh\n"})
+        self.assertIn("review.plan", self.run_check(base))
+
+    def test_person_action_pin_bump_needs_reviews(self):
+        self.r.write(".github/workflows/ci.yml", "jobs:\n  t:\n    steps:\n      - uses: actions/checkout@aaaa # v6\n")
+        base = self.adopted()
+        sh(self.r.path, "git", "switch", "-q", "-c", "me")
+        self.r.write(".github/workflows/ci.yml", "jobs:\n  t:\n    steps:\n      - uses: actions/checkout@bbbb # v7\n")
+        self.r.commit("deps: bump checkout")
+        self.assertIn("review.plan", self.run_check(base))
+
     def test_long_bot_title_passes(self):
         base = self.adopted()
         sh(self.r.path, "git", "switch", "-q", "-c", "bot")

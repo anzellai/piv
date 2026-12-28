@@ -92,6 +92,19 @@ def is_upgrade(git: Git, base: str, head: str, changed: list[str], root: str) ->
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+USES = re.compile(r"^[-+]\s*(-\s+)?uses:\s+[\w./-]+@[\w.-]+(\s+#.*)?$")
+
+
+def _only_action_pins(git: Git, base: str, head: str, path: str) -> bool:
+    """True when a workflow change only moves `uses:` pins, as Dependabot's actions bumps do."""
+    if not (path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml"))):
+        return False
+    out = git.out("diff", "--no-renames", "--no-ext-diff", "--no-textconv", "-U0", f"{base}...{head}", "--", path)
+    changed = [line for line in out.splitlines()
+               if line[:1] in "+-" and not line.startswith(("+++", "---"))]
+    return bool(changed) and all(USES.match(line) for line in changed)
+
+
 def floor(git: Git, base: str, head: str, s: config_mod.Settings, commits: list[dict]) -> tuple[int, list[str]]:
     """The level the diff itself needs, and why."""
     changes = git.changed(base, head)
@@ -100,7 +113,7 @@ def floor(git: Git, base: str, head: str, s: config_mod.Settings, commits: list[
     level = 0
     non_docs = [p for p in paths if not match(p, DOC_PATHS) or match(p, NOT_DOCS)]
     bot = commits and all(c["author"] in BOTS for c in commits)
-    if bot and paths and all(match(p, LOCKS) for p in paths):
+    if bot and paths and all(match(p, LOCKS) or _only_action_pins(git, base, head, p) for p in paths):
         return 0, ["dependency update from a bot"]
     if non_docs:
         level = 1
