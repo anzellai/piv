@@ -259,6 +259,13 @@ class TestRender(unittest.TestCase):
         self.assertIn("upgrade-pr", text)
         self.assertNotIn("needs:", text)
 
+    def test_bundle_files_end_in_json(self):
+        # gh attestation verify refuses a bundle whose name does not end in .json.
+        for text in (render.github(config.Settings()), render.gitlab(config.Settings(host="gitlab"))):
+            for line in text.splitlines():
+                if "--bundle" in line:
+                    self.assertIn('piv.sigstore.json"', line)
+
     def test_values_are_quoted(self):
         s = config.Settings(env={"A": 'x"; rm -rf /'})
         self.assertIn('A: "x\\"; rm -rf /"', render.github(s))
@@ -390,6 +397,17 @@ class TestReview(Base):
         sh(self.r.path, "git", "switch", "-q", "work")
         sh(self.r.path, "git", "merge", "-q", "--no-edit", "main")
         self.assertEqual(self.run_check(base), [])
+
+    def test_unrelated_history_fails_closed(self):
+        import argparse
+        from piv import cli
+        self.adopted()
+        sh(self.r.path, "git", "switch", "-q", "--orphan", "orphan")
+        self.r.write("x.py", "print(1)\n")
+        self.r.commit("feat: unrelated")
+        out = cli.validate(self.r.path, None, ["review"])
+        self.assertIn("review.base", [f.key for f in out if f.blocking])
+        del argparse
 
     def test_bot_dependency_update_needs_nothing(self):
         base = self.adopted()

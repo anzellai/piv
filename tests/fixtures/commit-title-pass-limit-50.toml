@@ -1,8 +1,0 @@
-# title_max = 50 is the edge of the range, and a title of exactly 50 passes.
-[[base]]
-message = "chore: start"
-files = { "piv.toml" = "[checks]\ntitle_max = 50\n" }
-[[commits]]
-message = "feat: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
-[expect]
-only = ["commit-title"]

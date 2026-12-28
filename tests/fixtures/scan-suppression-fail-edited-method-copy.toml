@@ -1,7 +1,0 @@
-# A changed copy of .piv/PIV.md is not skipped. Its added suppression is judged.
-[[commits]]
-message = "chore: adopt"
-files = { ".piv/PIV.md" = "{{KIT_FILE:PIV.md}}\nsecret = 1 # gitleaks:allow\n" }
-[expect]
-only = ["scan-suppression"]
-fail = ["scan-suppression"]

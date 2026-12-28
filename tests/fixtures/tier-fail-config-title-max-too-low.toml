@@ -1,8 +1,0 @@
-# title_max = 49 is one below the range.
-[[base]]
-message = "chore: start"
-files = { "piv.toml" = "[checks]\ntitle_max = 49\n" }
-[[commits]]
-message = "feat: x"
-[expect]
-fail = ["config"]

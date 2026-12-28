@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PIV = os.path.join(KIT, "runner", "piv")
+PIV = os.path.join(KIT, "scripts", "terms.py")
 ENV = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "PATH": os.environ.get("PATH", ""),
        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com", "HOME": os.devnull}
@@ -33,7 +33,7 @@ class Terms(unittest.TestCase):
     def run_terms(self, terms: str):
         with open(self.list, "w") as fh:
             fh.write(terms)
-        return subprocess.run([sys.executable, "-I", PIV, "terms", "--list", self.list, "--repo", self.repo],
+        return subprocess.run([sys.executable, "-I", PIV, "--list", self.list, "--repo", self.repo],
                               capture_output=True, text=True)
 
     def test_clean_repo_passes(self):

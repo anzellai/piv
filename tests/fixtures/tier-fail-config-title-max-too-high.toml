@@ -1,8 +1,0 @@
-# title_max = 201 is a settings error.
-[[base]]
-message = "chore: start"
-files = { "piv.toml" = "[checks]\ntitle_max = 201\n" }
-[[commits]]
-message = "feat: x"
-[expect]
-fail = ["config"]

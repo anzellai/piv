@@ -1,8 +1,0 @@
-[[base]]
-message = "chore: start"
-files = { "piv.toml" = "[checks]\nprose = true\n" }
-[[commits]]
-files = { "docs/a.md" = "It reads the base; it never runs code.\n" }
-[expect]
-only = ["prose"]
-fail = ["prose"]

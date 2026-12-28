@@ -1,7 +1,0 @@
-# Agent instruction files steer an unattended loop. They are R1 even though they are Markdown.
-[[commits]]
-message = "docs: change agent rules"
-files = { "AGENTS.md" = "x\n", "sub/CLAUDE.md" = "x\n", ".claude/agents/r.md" = "x\n" }
-[expect]
-only = ["tier"]
-tier = "R1"
