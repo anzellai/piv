@@ -312,8 +312,11 @@ def cmd_upgrade_pr(args) -> int:
         print(f"piv: the {branch} pull request is still open")
         return 0
     ref = f"refs/heads/{branch}"
-    tip = next((line.split("\t")[0] for line in git("ls-remote", "origin", ref, check=False).stdout.splitlines()
-                if line.endswith("\t" + ref)), "")
+    remote = git("ls-remote", "origin", ref, check=False)
+    if remote.returncode != 0:
+        print(f"piv: could not read {ref}, so nothing changes this run")
+        return 0
+    tip = next((line.split("\t")[0] for line in remote.stdout.splitlines() if line.endswith("\t" + ref)), "")
     if tip:
         # Delete a leftover branch only when it is exactly the head of a merged upgrade pull
         # request. Any other branch of that name may be someone's work, so wait.

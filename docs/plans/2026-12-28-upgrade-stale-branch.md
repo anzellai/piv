@@ -49,3 +49,6 @@ upgrade pull request is open.
 - 2026-12-28: design review said CHANGES: a failed lookup could delete the branch. Fixed as above.
 - 2026-12-28: design re-review said APPROVE. The job now reads the exact `refs/heads/piv/upgrade`
   ref and deletes it with a lease on the tip it read.
+- 2026-12-28: final review said NOT DONE: the lease and the failed-lookup rule had no test that
+  fails when they break. Both now have one, checked by removing each rule. A failed branch read
+  also changes nothing.
