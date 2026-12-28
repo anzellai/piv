@@ -59,3 +59,6 @@ person. This change lets the job finish the upgrade by itself.
 - 2026-12-28: written after S6 on both scratch repositories.
 - 2026-12-28: design review said CHANGES: matching by branch name could approve a fork's run.
   Now matched by commit, repository and event, with later held runs caught too.
+- 2026-12-28: design re-review said APPROVE. A pull request run uses the merge ref of the pushed
+  commit, which is still this repository's committed code. An approval on the last poll ends
+  the loop inside the two-minute cap.

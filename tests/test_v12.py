@@ -527,7 +527,6 @@ class TestCommands(Base):
                     inner.calls.append((args, input))
                     return subprocess.CompletedProcess(args, 0, json.dumps(runs), "")
                 return super().__call__(*args, input=input, check=check)
-        self.drift()
         gh = Held([("rules/branches", "[\"piv/validate\"]")])
         with mock.patch.object(cli, "_gh", gh), mock.patch.object(cli.time, "sleep", lambda s: None), \
                 mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
