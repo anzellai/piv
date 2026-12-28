@@ -120,8 +120,11 @@ def secrets(ctx: Context, git: Git, root: str, s: Settings) -> list[Finding]:
                                "--no-banner", "-s", "--exit-code", "0"], capture_output=True, text=True)
         if proc.returncode != 0 or not os.path.exists(report):
             raise PivError(f"betterleaks failed: {proc.stderr.strip()[-400:]}")
-        with open(report, encoding="utf-8") as fh:
-            data = json.load(fh)
+        try:
+            with open(report, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, json.JSONDecodeError) as e:
+            raise PivError("betterleaks wrote no valid report") from e
     for f in data.get("findings") or []:
         loc = f.get("location") or {}
         path = loc.get("path")
@@ -143,7 +146,10 @@ def _osv(exe: str, where: str) -> dict:
         if "no package sources found" in (proc.stderr + proc.stdout).lower():
             return {}
         raise PivError(f"osv-scanner failed: {proc.stderr.strip()[-400:]}")
-    data = json.loads(proc.stdout)
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError as e:
+        raise PivError("osv-scanner printed no valid JSON") from e
     found = {}
     for res in data.get("results") or []:
         src = os.path.relpath((res.get("source") or {}).get("path", ""), where)
@@ -275,6 +281,7 @@ def containers(ctx: Context, git: Git, root: str, s: Settings) -> list[Finding]:
             if not os.path.isfile(full):
                 continue
             proc = subprocess.run([exe, "-f", "json", "--no-fail", full], capture_output=True, text=True)
+            # With --no-fail hadolint exits 0, and reports a file it cannot parse as DL1000.
             for it in _json(proc, "hadolint", ok=(0,)):
                 if it.get("level") != "error" or s.excepted(f"containers.{it.get('code')}", p):
                     continue
@@ -299,8 +306,11 @@ def sbom(ctx: Context, root: str) -> list[Finding]:
     if proc.returncode != 0:
         out.append(Finding("sbom", "failed", f"syft failed: {proc.stderr.strip()[-300:]}", blocking=False))
         return out
-    with open(target, encoding="utf-8") as fh:
-        components = json.load(fh).get("components") or []
+    try:
+        with open(target, encoding="utf-8") as fh:
+            components = json.load(fh).get("components") or []
+    except (OSError, json.JSONDecodeError):
+        return [Finding("sbom", "failed", "syft wrote no valid SBOM", blocking=False)]
     if not components:
         out.append(Finding("sbom", "empty", f"{OUT}/sbom.cdx.json lists zero components", blocking=False))
     return out

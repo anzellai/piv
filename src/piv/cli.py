@@ -71,7 +71,10 @@ def validate(root: str, ran: dict | None = None, only: list[str] | None = None) 
             if stage == "conform":
                 findings += conform_mod.check(root, head_s, base_s)
             elif stage == "review":
-                if ctx.mode == "change" and ctx.base and ctx.base != ctx.head:
+                if ctx.mode == "change" and not ctx.base:
+                    # No fork point: an unrelated history or a missing target ref. Fail closed.
+                    findings.append(Finding("review", "base", f"no merge base with {ctx.default_branch}; fetch it with full history"))
+                elif ctx.mode == "change" and ctx.base != ctx.head:
                     findings += review.check(git, ctx.base, ctx.head, s, root, base_tip)
             elif stage == "docs":
                 findings += stages.docs(ctx, git, root, s, changed)

@@ -1,4 +1,0 @@
-[[commits]]
-files = { "src/a.py" = "x = 1\n" }
-[expect]
-only = ["scan-suppression"]

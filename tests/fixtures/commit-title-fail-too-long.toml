@@ -1,7 +1,0 @@
-# A title over the default limit of 100 characters.
-[[commits]]
-message = "feat: a long title a long title a long title a long title a long title a long title a long title that runs on past one hundred chars"
-files = { "src/a.txt" = "a\n" }
-[expect]
-only = ["commit-title"]
-fail = ["commit-title"]

@@ -1,20 +1,32 @@
-# Settings for the kit's own pull requests.
+# PIV settings. https://github.com/anzellai/piv
+# A change to this file needs a plan and both reviews. Run `piv adopt` after editing it.
+contract = "1.2"
+host = "github"
+branch = "main"
+stack = "python"
 
-[tier]
-# The kit judges its own pull requests with its own head. A change to what it enforces is R2.
-r2 = ["runner/**", "scan/**", "templates/**", "prompts/**", "tests/**", "PIV.md"]
+[test]
+# Logic tests: one process, no network or disk. Behaviour tests: through the public surface.
+logic = ""
+behaviour = ""
+behaviour_dir = "tests/behaviour"
+# Check names of this repository's own CI jobs that run its tests. They become required.
+checks = ["test"]
+# The workflow files that report those checks. They must run on every pull request.
+workflows = ["ci.yml"]
 
-[checks]
-prose = true
+[ci]
+# Shell commands that install the toolchain before the tests.
+setup = []
+timeout = 30
+
+[paths]
+# More paths that need a plan and both reviews.
+high_risk = ["src/*", "build.py", "tests/*", "scripts/*"]
+
+[commits]
 title_max = 72
+no_attribution = true
 
-[text]
-# Fixtures hold mail addresses, suppressions and forbidden phrases on purpose.
-exclude = [
-  "tests/fixtures/**",
-  "tests/*.py",
-  "runner/pivkit/checks/*.py",
-  # These name scanner suppressions in prose, to explain the rule.
-  "PIV.md",
-  "docs/plans/2026-12-27-piv-1-0.md",
-]
+[kit]
+self = true

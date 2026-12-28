@@ -1,4 +1,0 @@
-[[commits]]
-files = { "docs/a.md" = "This line has a semicolon; and an em dash — here.\n" }
-[expect]
-only = ["prose"]

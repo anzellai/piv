@@ -1,8 +1,0 @@
-[[commits]]
-message = "fix: ok\n\nCo-authored-by: Sam Example <sam@example.com>"
-files = { "src/a.txt" = "a\n" }
-[pr]
-title = "fix: ok"
-body = "Plain human text."
-[expect]
-only = ["no-ai-attribution"]

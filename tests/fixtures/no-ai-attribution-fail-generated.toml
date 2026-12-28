@@ -1,9 +1,0 @@
-[[commits]]
-message = "fix: ok"
-files = { "src/a.txt" = "a\n" }
-[pr]
-title = "fix: ok"
-body = "Generated with [Copilot](https://example.com)"
-[expect]
-only = ["no-ai-attribution"]
-fail = ["no-ai-attribution"]

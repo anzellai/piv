@@ -259,6 +259,13 @@ class TestRender(unittest.TestCase):
         self.assertIn("upgrade-pr", text)
         self.assertNotIn("needs:", text)
 
+    def test_bundle_files_end_in_json(self):
+        # gh attestation verify refuses a bundle whose name does not end in .json.
+        for text in (render.github(config.Settings()), render.gitlab(config.Settings(host="gitlab"))):
+            for line in text.splitlines():
+                if "--bundle" in line:
+                    self.assertIn('piv.sigstore.json"', line)
+
     def test_values_are_quoted(self):
         s = config.Settings(env={"A": 'x"; rm -rf /'})
         self.assertIn('A: "x\\"; rm -rf /"', render.github(s))
@@ -389,6 +396,24 @@ class TestReview(Base):
         self.r.push()
         sh(self.r.path, "git", "switch", "-q", "work")
         sh(self.r.path, "git", "merge", "-q", "--no-edit", "main")
+        self.assertEqual(self.run_check(base), [])
+
+    def test_unrelated_history_fails_closed(self):
+        from piv import cli
+        self.adopted()
+        sh(self.r.path, "git", "switch", "-q", "--orphan", "orphan")
+        self.r.write("x.py", "print(1)\n")
+        self.r.commit("feat: unrelated")
+        out = cli.validate(self.r.path, None, ["review"])
+        self.assertIn("review.base", [f.key for f in out if f.blocking])
+
+    def test_long_bot_title_passes(self):
+        base = self.adopted()
+        sh(self.r.path, "git", "switch", "-q", "-c", "bot")
+        self.r.write("package-lock.json", "{}\n")
+        sh(self.r.path, "git", "add", "-A")
+        sh(self.r.path, "git", "-c", "user.name=dependabot[bot]", "commit", "-q", "-m",
+           "deps: bump the npm-minor-and-patch group across 3 directories with 12 updates " + "x" * 40)
         self.assertEqual(self.run_check(base), [])
 
     def test_bot_dependency_update_needs_nothing(self):
@@ -634,6 +659,37 @@ class TestScanners(Base):
             for stage in (stages.sast, stages.ci, stages.containers, stages.deps):
                 with self.assertRaises(PivError, msg=stage.__name__):
                     stage(ctx, self.r.git, self.r.path, s)
+
+
+    def test_invalid_scanner_output_is_an_error(self):
+        from unittest import mock
+        from piv import tools
+        # Exits 0 but writes garbage: to the -o file (betterleaks), to stdout (osv-scanner),
+        # or to the cyclonedx-json= target (syft).
+        stub = os.path.join(self.r.tmp, "garbage")
+        with open(stub, "w") as fh:
+            fh.write("#!/bin/sh\nfor a in \"$@\"; do\n  case \"$prev\" in -o) echo junk > \"$a\";; esac\n"
+                     "  case \"$a\" in cyclonedx-json=*) echo junk > \"${a#cyclonedx-json=}\";; esac\n"
+                     "  prev=\"$a\"\ndone\necho junk\nexit 0\n")
+        os.chmod(stub, 0o755)
+        ctx, s = self.change({"package-lock.json": "{}\n"}, msg="deps: lock")
+        with mock.patch.object(tools, "get", lambda name: stub):
+            for stage in (stages.secrets, stages.deps):
+                with self.assertRaises(PivError, msg=stage.__name__):
+                    stage(ctx, self.r.git, self.r.path, s)
+            branch = Context("local", "branch", ctx.head, None, "push", "main")
+            self.assertEqual([f.key for f in stages.sbom(branch, self.r.path)], ["sbom.failed"])
+
+    def test_hadolint_exit_1_is_an_error(self):
+        from unittest import mock
+        from piv import tools
+        stub = os.path.join(self.r.tmp, "exit1")
+        with open(stub, "w") as fh:
+            fh.write("#!/bin/sh\necho 'hadolint: internal error' >&2\nexit 1\n")
+        os.chmod(stub, 0o755)
+        ctx, s = self.change({"Dockerfile": "FROM alpine:3.21\n"})
+        with mock.patch.object(tools, "get", lambda name: stub), self.assertRaises(PivError):
+            stages.containers(ctx, self.r.git, self.r.path, s)
 
 
 class TestBuild(unittest.TestCase):

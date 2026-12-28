@@ -1,8 +1,0 @@
-[[commits]]
-message = "fix: ok"
-files = { "src/a.txt" = "a\n" }
-[pr]
-title = "Fixes the thing."
-[expect]
-only = ["commit-title"]
-fail = ["commit-title"]

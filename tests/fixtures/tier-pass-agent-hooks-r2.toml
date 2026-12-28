@@ -1,7 +1,0 @@
-# Agent settings can hold hooks that run commands on the owner's machine.
-[[commits]]
-message = "chore: agent settings"
-files = { ".claude/settings.json" = "{}\n" }
-[expect]
-only = ["tier"]
-tier = "R2"
