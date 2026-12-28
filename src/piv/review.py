@@ -100,7 +100,10 @@ def _only_action_pins(git: Git, base: str, head: str, path: str) -> bool:
     """True when a workflow change only moves existing `uses:` pins to other full commit SHAs, as
     Dependabot's actions updates do. A new or removed step, a different action, a tag or branch
     ref, or any other edit keeps the high-risk rule."""
-    if not (path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml"))):
+    workflow = path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml"))
+    # A composite action's own `uses:` steps, as in .github/actions/<name>/action.yml.
+    composite = path.startswith(".github/actions/") and path.rsplit("/", 1)[-1] in ("action.yml", "action.yaml")
+    if not (workflow or composite):
         return False
     out = git.out("diff", "--no-renames", "--no-ext-diff", "--no-textconv", "-U0", f"{base}...{head}", "--", path)
     hunks: list[tuple[list, list]] = []
@@ -126,6 +129,39 @@ def _only_action_pins(git: Git, base: str, head: str, path: str) -> bool:
             if (old.group(2), old.group(3), old.group("target")) != (new.group(2), new.group(3), new.group("target")):
                 return False
             if not SHA.match(new.group("ref")):
+                return False
+    return True
+
+
+FROM = re.compile(r"^([-+])FROM(?P<platform>\s+--platform=\S+)?\s+(?P<image>[\w./-]+)(:[\w.-]+)?"
+                  r"@sha256:(?P<digest>[0-9a-f]{64})(?P<stage>\s+AS\s+\S+)?\s*$", re.I)
+
+
+def _only_image_digests(git: Git, base: str, head: str, path: str) -> bool:
+    """True when a Dockerfile change only moves `FROM image@sha256:` digests, as Dependabot's
+    docker updates do. Each removed line pairs with the added line in the same place: the same
+    image, platform and stage name. The tag may change. Any other edit keeps the high-risk rule."""
+    if not match(path, ("Dockerfile", "*.Dockerfile", "Dockerfile.*", "Containerfile")):
+        return False
+    out = git.out("diff", "--no-renames", "--no-ext-diff", "--no-textconv", "-U0", f"{base}...{head}", "--", path)
+    hunks: list[tuple[list, list]] = []
+    for line in out.splitlines():
+        if line.startswith("@@"):
+            hunks.append(([], []))
+            continue
+        if not hunks or line[:1] not in "+-":
+            continue
+        m = FROM.match(line)
+        if not m:
+            return False
+        hunks[-1][0 if m.group(1) == "-" else 1].append(m)
+    if not hunks:
+        return False
+    for removed, added in hunks:
+        if len(removed) != len(added):
+            return False
+        for old, new in zip(removed, added):
+            if [old.group(k) for k in ("platform", "image", "stage")] != [new.group(k) for k in ("platform", "image", "stage")]:
                 return False
     return True
 
@@ -158,7 +194,8 @@ def floor(git: Git, base: str, head: str, s: config_mod.Settings, commits: list[
     non_docs = [p for p in paths if not match(p, DOC_PATHS) or match(p, NOT_DOCS)]
     opened_by_bot = _bot_pull_request()
     bot = commits and all(c["author"] in BOTS for c in commits) and opened_by_bot is not False
-    if bot and paths and all(match(p, LOCKS) or _only_action_pins(git, base, head, p) for p in paths):
+    if bot and paths and all(match(p, LOCKS) or _only_action_pins(git, base, head, p)
+                                 or _only_image_digests(git, base, head, p) for p in paths):
         return 0, ["dependency update from a bot"]
     if non_docs:
         level = 1
@@ -206,13 +243,15 @@ def check(git: Git, base: str, head: str, s: config_mod.Settings, root: str,
         if len(c["parents"]) > 1:
             continue
         subj = c["subject"]
-        if not SUBJECT.match(subj):
-            out.append(Finding("review", "subject", f"commit {c['sha'][:7]} subject is not a Conventional Commit: {subj[:80]!r}"))
-        elif SUBJECT.match(subj).group("type") not in TYPES:
-            out.append(Finding("review", "subject", f"commit {c['sha'][:7]} uses unknown type {SUBJECT.match(subj).group('type')!r}"))
-        # Bot titles name packages and groups, so they can run long. The length rule is for people.
-        if len(subj) > s.title_max and c["author"] not in BOTS:
-            out.append(Finding("review", "subject-length", f"commit {c['sha'][:7]} subject has {len(subj)} characters, more than {s.title_max}"))
+        # Bots choose their own subjects, so the subject rules are for people only. Every other
+        # commit rule, such as attribution, applies to bots too.
+        if c["author"] not in BOTS:
+            if not SUBJECT.match(subj):
+                out.append(Finding("review", "subject", f"commit {c['sha'][:7]} subject is not a Conventional Commit: {subj[:80]!r}"))
+            elif SUBJECT.match(subj).group("type") not in TYPES:
+                out.append(Finding("review", "subject", f"commit {c['sha'][:7]} uses unknown type {SUBJECT.match(subj).group('type')!r}"))
+            if len(subj) > s.title_max:
+                out.append(Finding("review", "subject-length", f"commit {c['sha'][:7]} subject has {len(subj)} characters, more than {s.title_max}"))
         if s.no_attribution and re.search(r"^(Co-Authored-By:.*(claude|anthropic|openai|copilot|gemini|cursor)|.*Generated with)", c["message"], re.M | re.I):
             out.append(Finding("review", "attribution", f"commit {c['sha'][:7]} carries an AI attribution line"))
     changed = [p for _st, p in git.changed(base, head)]

@@ -204,8 +204,8 @@ class TestContracts(Base):
     def test_newer_kit_contract_only_warns(self):
         from unittest import mock
         self.r.adopt()
-        newer = dict(render.CONTRACTS["1.2"], checkout="actions/checkout@" + "0" * 40 + " # v9")
-        with mock.patch.dict(render.CONTRACTS, {"1.3": newer}), mock.patch.object(conform, "CONTRACT", "1.3"):
+        newer = dict(render.CONTRACTS[CONTRACT], checkout="actions/checkout@" + "0" * 40 + " # v9")
+        with mock.patch.dict(render.CONTRACTS, {"9.9": newer}), mock.patch.object(conform, "CONTRACT", "9.9"):
             out = conform.check(self.r.path, conform.load_head(self.r.path), None, TODAY)
         self.assertEqual([(f.key, f.blocking) for f in out], [("conform.contract", False)])
 
@@ -214,6 +214,45 @@ class TestContracts(Base):
         s = conform.load_head(self.r.path)
         s.contract = "1.9"
         self.assertIn("conform.contract", [f.key for f in conform.check(self.r.path, s, None, TODAY) if f.blocking])
+
+    def test_contract_13_shim_retries_downloads(self):
+        for host in ("github", "gitlab"):
+            text = render.shim(config.Settings(contract="1.3", host=host))[1]
+            curls = [l for l in text.splitlines() if "curl " in l]
+            self.assertTrue(curls and all("--retry 5" in l for l in curls), host)
+            self.assertIn("for i in 1 2 3 4 5; do", text)
+        old = render.github(config.Settings(contract="1.2"))
+        self.assertNotIn("--retry", old)
+
+    def test_upgrade_from_12_to_13_needs_no_review(self):
+        from unittest import mock
+        import piv.adopt as adopt_mod
+        with mock.patch.object(adopt_mod, "CONTRACT", "1.2"):
+            self.r.adopt()
+        self.r.commit("ci: adopt PIV 1.2")
+        self.r.push()
+        base = self.r.git.rev("HEAD")
+        sh(self.r.path, "git", "switch", "-q", "-c", "up")
+        self.r.adopt()
+        self.r.commit("chore(piv): upgrade to contract 1.3")
+        s = conform.load_head(self.r.path)
+        self.assertEqual(s.contract, "1.3")
+        changed = [p for _st, p in self.r.git.changed(base, "HEAD")]
+        self.assertIn(render.GITHUB_SHIM, changed)
+        self.assertEqual([f.key for f in review.check(self.r.git, base, self.r.git.rev("HEAD"), s, self.r.path)
+                          if f.blocking], [])
+
+    def test_retry_loop_never_turns_a_failed_check_into_a_pass(self):
+        text = render.github(config.Settings(contract="1.3"))
+        lines = text.splitlines()
+        start = next(i for i, l in enumerate(lines) if l.strip() == "for i in 1 2 3; do")
+        end = next(i for i in range(start, len(lines)) if lines[i].strip() == "done")
+        loop = "\n".join(l.strip() for l in lines[start:end + 1])
+        for check, code in (("false", 1), ("true", 0)):
+            script = f"set -eu\nRUNNER_TEMP=/tmp\ngh() {{ {check}; }}\nsleep() {{ :; }}\n{loop}\necho after\n"
+            out = subprocess.run(["sh", "-c", script], capture_output=True, text=True)
+            self.assertEqual(out.returncode, code, check)
+            self.assertEqual("after" in out.stdout, code == 0, check)
 
     def test_shim_header_names_no_version(self):
         self.assertNotIn(CONTRACT, render.github(config.Settings()).splitlines()[0])
@@ -464,6 +503,63 @@ class TestReview(Base):
         self.bot_commit({".github/workflows/ci.yml": before.format(**new),
                          ".github/workflows/release.yml": WF.format("actions/upload-artifact@" + "8" * 40 + " # v7.1")})
         self.assertEqual(self.run_check(base), [])
+
+    def test_bot_docker_digest_bump_needs_nothing(self):
+        d1, d2 = "a" * 64, "b" * 64
+        df = "# base\nFROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:{} AS fetch\nRUN make\nFROM golang:1.27.5-trixie@sha256:{}\n"
+        self.r.write("Dockerfile", df.format(d1, d1))
+        base = self.adopted()
+        self.bot_commit({"Dockerfile": df.format(d2, d2)}, msg="deps: bump golang")
+        self.assertEqual(self.run_check(base), [])
+
+    def test_bot_docker_change_beyond_digests_needs_reviews(self):
+        d1, d2 = "a" * 64, "b" * 64
+        for label, before, after in (
+                ("other image", f"FROM golang:1@sha256:{d1}\n", f"FROM evil/golang:1@sha256:{d2}\n"),
+                ("no digest", f"FROM golang:1@sha256:{d1}\n", "FROM golang:latest\n"),
+                ("run line", f"FROM golang:1@sha256:{d1}\nRUN make\n", f"FROM golang:1@sha256:{d2}\nRUN curl x | sh\n")):
+            with self.subTest(label):
+                r = Repo()
+                try:
+                    self.r, saved = r, self.r
+                    r.write("README.md", "# x\n")
+                    r.commit("feat: start")
+                    r.write("Dockerfile", before)
+                    base = self.adopted()
+                    self.bot_commit({"Dockerfile": after}, msg="deps: bump golang")
+                    self.assertIn("review.plan", self.run_check(base), label)
+                finally:
+                    self.r = saved
+                    r.close()
+
+    def test_bot_composite_action_bump_with_plain_title_needs_nothing(self):
+        comp = "runs:\n  using: composite\n  steps:\n    - uses: {}\n"
+        self.r.write(".github/actions/setup/action.yml", comp.format("actions/setup-go@" + "a" * 40 + " # v6"))
+        base = self.adopted()
+        self.bot_commit({".github/actions/setup/action.yml": comp.format("actions/setup-go@" + "b" * 40 + " # v7")},
+                        msg="Bump actions/setup-go from 6.5.0 to 7.1.0 in /.github/actions/setup")
+        self.assertEqual(self.run_check(base), [])
+
+    def test_bot_author_does_not_skip_the_attribution_rule(self):
+        self.r.adopt()
+        st = conform.load_head(self.r.path)
+        st.no_attribution = True
+        self.r.write("piv.toml", config.dump(st))
+        self.r.adopt()
+        base = self.adopted()
+        sh(self.r.path, "git", "switch", "-q", "-c", "bot")
+        self.r.write("package-lock.json", "{}\n")
+        sh(self.r.path, "git", "add", "-A")
+        sh(self.r.path, "git", "-c", "user.name=dependabot[bot]", "commit", "-q", "-m", "Bump x",
+           "-m", "Co-Authored-By: Claude <noreply@anthropic.com>")
+        self.assertIn("review.attribution", self.run_check(base))
+
+    def test_person_plain_title_still_fails(self):
+        base = self.adopted()
+        sh(self.r.path, "git", "switch", "-q", "-c", "me")
+        self.r.write("docs/a.md", "# a\n")
+        self.r.commit("Bump the docs")
+        self.assertIn("review.subject", self.run_check(base))
 
     def test_bot_swap_between_steps_needs_reviews(self):
         two = "jobs:\n  t:\n    steps:\n      - uses: {}\n        with:\n          token: x\n      - uses: {}\n"

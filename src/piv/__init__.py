@@ -1,8 +1,8 @@
 """PIV: plan, implement, validate. One checker for every repository."""
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 # The contract is what a repository holds: the PIV block, CLAUDE.md, piv.toml and the CI shim.
-CONTRACT = "1.2"
+CONTRACT = "1.3"
 # The oldest contract this program still validates. Older ones must run `piv adopt` first.
 FLOOR = "1.2"
 KIT_REPO = "anzellai/piv"
