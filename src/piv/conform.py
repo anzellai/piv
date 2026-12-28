@@ -2,6 +2,7 @@
 
 import datetime
 import os
+import re
 
 from . import CONTRACT, FLOOR, contract_key
 from . import config as config_mod
@@ -53,6 +54,17 @@ def check(root: str, head: config_mod.Settings | None, base: config_mod.Settings
         out.append(Finding("conform", "shim", f"{path} differs from the render of piv.toml. Run `piv adopt`", path))
     if head.host == "gitlab" and render.GITLAB_INCLUDE not in (_read(root, ".gitlab-ci.yml") or ""):
         out.append(Finding("conform", "shim", "`.gitlab-ci.yml` must include `.gitlab/piv.yml`", ".gitlab-ci.yml"))
+    for wf in head.workflows:
+        rel = f".github/workflows/{wf}"
+        text = _read(root, rel)
+        if text is None:
+            out.append(Finding("conform", "checks", f"{rel} is named in [test] workflows but missing", "piv.toml"))
+            continue
+        # A required check must report on every pull request, or it blocks the merge forever.
+        if re.search(r"^\s+paths(-ignore)?:", text, re.M):
+            out.append(Finding("conform", "checks", "a workflow that reports required checks must not use path filters", rel))
+        if re.search(r"^\s+name:.*\$\{\{", text, re.M):
+            out.append(Finding("conform", "checks", "a job name built from an expression can rename a required check", rel, blocking=False))
     for p in render.LAYOUT:
         if not os.path.exists(os.path.join(root, p)):
             out.append(Finding("conform", "layout", f"{p} is missing. Run `piv adopt`", p))

@@ -43,6 +43,8 @@ class Settings:
     behaviour_dir: str = "tests/behaviour"
     # Check names of the repository's own CI jobs that run its tests. `piv protect` requires them.
     checks: list[str] = dataclasses.field(default_factory=list)
+    # The workflow files that report those checks. The upgrade job may start only these.
+    workflows: list[str] = dataclasses.field(default_factory=list)
     setup: list[str] = dataclasses.field(default_factory=list)
     env: dict[str, str] = dataclasses.field(default_factory=dict)
     timeout: int = 30
@@ -67,7 +69,7 @@ class Settings:
 TOP = {"contract", "host", "branch", "stack", "test", "ci", "paths", "commits", "dast",
        "exception", "kit"}
 SECTIONS = {
-    "test": {"logic", "behaviour", "behaviour_dir", "checks"},
+    "test": {"logic", "behaviour", "behaviour_dir", "checks", "workflows"},
     "ci": {"setup", "env", "timeout", "services"},
     "paths": {"high_risk"},
     "commits": {"title_max", "no_attribution"},
@@ -136,6 +138,11 @@ def parse(text: bytes | str | None) -> Settings:
     s.checks = _list(t.get("checks", []), "test.checks")
     if any(not c.strip() or c == "piv/validate" for c in s.checks):
         raise PivError("piv.toml: test.checks must name the repository's own test jobs")
+    s.workflows = _list(t.get("workflows", []), "test.workflows")
+    if any("/" in w or not w.endswith((".yml", ".yaml")) for w in s.workflows):
+        raise PivError("piv.toml: test.workflows names files in .github/workflows, such as ci.yml")
+    if s.checks and not s.workflows:
+        raise PivError("piv.toml: test.checks needs test.workflows, the files that report them")
     c = data.get("ci", {})
     s.setup = _list(c.get("setup", []), "ci.setup")
     s.env = _env(c.get("env", {}), "ci.env")
@@ -212,6 +219,8 @@ def dump(s: Settings) -> str:
         f"behaviour_dir = {_q(s.behaviour_dir)}",
         "# Check names of this repository's own CI jobs that run its tests. They become required.",
         "checks = [" + ", ".join(_q(x) for x in s.checks) + "]",
+        "# The workflow files that report those checks. They must run on every pull request.",
+        "workflows = [" + ", ".join(_q(x) for x in s.workflows) + "]",
         "",
         "[ci]",
         "# Shell commands that install the toolchain before the tests.",

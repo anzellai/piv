@@ -7,6 +7,7 @@ import hashlib
 import importlib.resources
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -215,13 +216,28 @@ def cmd_protect(args) -> int:
         {"context": c, "integration_id": 15368} for c in s.checks]
     names = {c["context"] for c in checks}
     # A required check that never reports blocks every merge. Require only checks that ran on
-    # the default branch's latest commit.
-    seen = set(json.loads(_gh("api", f"repos/{repo}/commits/{s.branch}/check-runs?per_page=100",
-                             "--jq", "[.check_runs[].name]").stdout or "[]"))
+    # the default branch's latest commit or on the latest merged pull request.
+    def names(ref):
+        out = _gh("api", f"repos/{repo}/commits/{ref}/check-runs?per_page=100", "--jq",
+                  "[.check_runs[].name]", check=False).stdout
+        return set(json.loads(out or "[]"))
+    seen = names(s.branch)
+    last = _gh("pr", "list", "-R", repo, "--state", "merged", "--limit", "1", "--json", "headRefOid",
+               "--jq", ".[0].headRefOid // empty", check=False).stdout.strip()
+    if last:
+        seen |= names(last)
     missing = [c for c in s.checks if c not in seen]
     if missing:
         raise PivError(f"{repo}: {', '.join(missing)} did not report on {s.branch}; fix [test] checks first")
-    rulesets = json.loads(_gh("api", f"repos/{repo}/rulesets").stdout or "[]")
+    for wf in s.workflows:
+        text = open(os.path.join(root, ".github", "workflows", wf), encoding="utf-8").read()
+        if re.search(r"^\s+paths(-ignore)?:", text, re.M):
+            raise PivError(f"{wf} uses path filters, so its checks would not report on every pull request")
+    listed = _gh("api", f"repos/{repo}/rulesets", check=False)
+    if listed.returncode != 0:
+        print(f"{repo}: rulesets are not available on this plan, so piv/validate stays advisory")
+        return 0
+    rulesets = json.loads(listed.stdout or "[]")
     target = None
     for rs in rulesets:
         full = json.loads(_gh("api", f"repos/{repo}/rulesets/{rs['id']}").stdout)
@@ -252,7 +268,8 @@ def cmd_protect(args) -> int:
         _gh("api", "-X", "PUT", f"repos/{repo}/rulesets/{target['id']}", "--input", "-", input=json.dumps(body))
         print(f"{repo}: ruleset {target['name']} now requires {', '.join(sorted(names))}")
     # The weekly upgrade job opens and merges its own pull requests.
-    _gh("api", "-X", "PATCH", f"repos/{repo}", "-F", "allow_auto_merge=true", "--silent")
+    _gh("api", "-X", "PATCH", f"repos/{repo}", "-F", "allow_auto_merge=true",
+        "-F", "delete_branch_on_merge=true", "--silent")
     _gh("api", "-X", "PUT", f"repos/{repo}/actions/permissions/workflow", "-f", "default_workflow_permissions=read",
         "-F", "can_approve_pull_request_reviews=true", "--silent")
     print(f"{repo}: auto-merge on; GitHub Actions may open pull requests")
@@ -272,10 +289,10 @@ def cmd_upgrade_pr(args) -> int:
         # The built-in token cannot change workflow files. An agent applies this one.
         print(f"::warning title=piv upgrade::{path} must change; the next agent task runs `piv adopt`")
         return 0
-    digest = hashlib.sha256(json.dumps(writes, sort_keys=True).encode()).hexdigest()[:8]
-    branch = f"piv/upgrade-{CONTRACT}-{digest}"
+    # One upgrade pull request at a time. Later drift waits until it merges.
+    branch = "piv/upgrade"
     if git("ls-remote", "--exit-code", "--heads", "origin", branch, check=False).returncode == 0:
-        print(f"piv: {branch} already exists")
+        print(f"piv: {branch} is still open")
         return 0
     git("switch", "-q", "-c", branch)
     adopt_mod.apply(root, writes)
@@ -288,14 +305,18 @@ def cmd_upgrade_pr(args) -> int:
     body = ("Opened by the weekly PIV job. The diff is exactly what `piv adopt` writes, "
             "so `piv/validate` accepts it without reviews. It merges when the check is green.")
     _gh("pr", "create", "--base", s.branch, "--head", branch, "--title", title, "--body", body)
-    # GitHub starts no workflow for a pull request opened with the built-in token. Start every
-    # workflow that allows a manual run, so the required checks report on the branch head.
-    wf_dir = os.path.join(root, ".github", "workflows")
-    for name in sorted(os.listdir(wf_dir)) if os.path.isdir(wf_dir) else []:
-        with open(os.path.join(wf_dir, name), encoding="utf-8", errors="replace") as fh:
-            if name == "piv.yml" or "workflow_dispatch" in fh.read():
-                _gh("workflow", "run", name, "--ref", branch, check=False)
-    _gh("pr", "merge", branch, "--auto", "--squash")
+    # GitHub starts no workflow for a pull request opened with the built-in token. Start only
+    # piv.yml and the test workflows piv.toml names, never a deploy or release workflow.
+    for name in ["piv.yml", *s.workflows]:
+        _gh("workflow", "run", name, "--ref", branch, check=False)
+    # Auto-merge only where piv/validate is required. Elsewhere it could merge before the check.
+    rules = _gh("api", f"repos/{os.environ.get('GITHUB_REPOSITORY', '')}/rules/branches/{s.branch}",
+                "--jq", "[.[]|select(.type==\"required_status_checks\")|.parameters.required_status_checks[].context]",
+                check=False).stdout
+    if "piv/validate" in (rules or ""):
+        _gh("pr", "merge", branch, "--auto", "--squash")
+    else:
+        print("piv: piv/validate is not required here, so the upgrade waits for a person or an agent")
     print(f"piv: opened {branch}")
     return 0
 

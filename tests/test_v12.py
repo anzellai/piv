@@ -179,6 +179,19 @@ class TestConform(Base):
         os.remove(os.path.join(self.r.path, "SECURITY.md"))
         self.assertIn("conform.layout", self.keys())
 
+    def test_named_check_workflow_with_path_filter_fails(self):
+        self.r.adopt()
+        s = conform.load_head(self.r.path)
+        s.checks, s.workflows = ["test"], ["ci.yml"]
+        self.r.write(".github/workflows/ci.yml", "on:\n  pull_request:\n    paths-ignore: ['**/*.md']\n")
+        self.assertIn("conform.checks", [f.key for f in conform.check(self.r.path, s, None, TODAY) if f.blocking])
+        self.r.write(".github/workflows/ci.yml", "on:\n  pull_request:\n")
+        self.assertNotIn("conform.checks", [f.key for f in conform.check(self.r.path, s, None, TODAY)])
+
+    def test_checks_need_workflows(self):
+        with self.assertRaises(PivError):
+            config.parse('[test]\nchecks = ["test"]\n')
+
     def test_11_settings_fail_with_advice(self):
         self.r.write("piv.toml", "[tier]\nr2 = []\n")
         self.assertIsNone(conform.load_head(self.r.path))
@@ -208,7 +221,7 @@ class TestConfig(unittest.TestCase):
     def test_round_trip(self):
         s = config.Settings(test_logic='make "x"', setup=["a", "b"], env={"A": "1"},
                             services=[config.Service("pg", "postgres:16@sha256:" + "a" * 64, {"P": "x"}, [5432])],
-                            checks=["test (ubuntu-latest)"], high_risk=["deploy/*"],
+                            checks=["test (ubuntu-latest)"], workflows=["ci.yml"], high_risk=["deploy/*"],
                             exceptions=[config.Exception_("results.behaviour", "later", TODAY)])
         self.assertEqual(config.parse(config.dump(s)), s)
 
