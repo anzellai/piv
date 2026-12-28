@@ -63,7 +63,7 @@ def check(root: str, head: config_mod.Settings | None, base: config_mod.Settings
         # A required check must report on every pull request, or it blocks the merge forever.
         if re.search(r"^\s+paths(-ignore)?:", text, re.M):
             out.append(Finding("conform", "checks", "a workflow that reports required checks must not use path filters", rel))
-        if re.search(r"^\s+name:.*\$\{\{", text, re.M):
+        if re.search(r"^    name:.*\$\{\{", text, re.M):
             out.append(Finding("conform", "checks", "a job name built from an expression can rename a required check", rel, blocking=False))
     for p in render.LAYOUT:
         if not os.path.exists(os.path.join(root, p)):

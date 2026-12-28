@@ -120,6 +120,12 @@ def plan(root: str, today: datetime.date | None = None) -> tuple[dict[str, str |
                 notes.append("add `" + render.GITLAB_INCLUDE + "` under include: in .gitlab-ci.yml")
             else:
                 writes[".gitlab-ci.yml"] = "include:\n  " + render.GITLAB_INCLUDE + "\n\n" + ci
+    # CI output never belongs in the repository.
+    ignore = _read(root, ".gitignore")
+    if ignore is None:
+        writes[".gitignore"] = "piv-out/\n"
+    elif not any(line.strip() in ("piv-out/", "piv-out", "/piv-out/", "/piv-out") for line in ignore.splitlines()):
+        writes[".gitignore"] = ignore.rstrip("\n") + ("\n" if ignore.strip() else "") + "piv-out/\n"
     for path, name in render.LAYOUT.items():
         if not os.path.exists(os.path.join(root, path)):
             writes[path] = render.template(name)
