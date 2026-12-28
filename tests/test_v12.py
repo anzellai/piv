@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
@@ -184,6 +185,25 @@ class TestConform(Base):
         self.assertIn("conform.settings", [f.key for f in conform.check(self.r.path, None, None, TODAY)])
 
 
+class TestContracts(Base):
+    def test_newer_kit_contract_only_warns(self):
+        from unittest import mock
+        self.r.adopt()
+        newer = dict(render.CONTRACTS["1.2"], checkout="actions/checkout@" + "0" * 40 + " # v9")
+        with mock.patch.dict(render.CONTRACTS, {"1.3": newer}), mock.patch.object(conform, "CONTRACT", "1.3"):
+            out = conform.check(self.r.path, conform.load_head(self.r.path), None, TODAY)
+        self.assertEqual([(f.key, f.blocking) for f in out], [("conform.contract", False)])
+
+    def test_unknown_contract_fails(self):
+        self.r.adopt()
+        s = conform.load_head(self.r.path)
+        s.contract = "1.9"
+        self.assertIn("conform.contract", [f.key for f in conform.check(self.r.path, s, None, TODAY) if f.blocking])
+
+    def test_shim_header_names_no_version(self):
+        self.assertNotIn(CONTRACT, render.github(config.Settings()).splitlines()[0])
+
+
 class TestConfig(unittest.TestCase):
     def test_round_trip(self):
         s = config.Settings(test_logic='make "x"', setup=["a", "b"], env={"A": "1"},
@@ -278,7 +298,7 @@ class TestReview(Base):
         plan = "docs/plans/2026-12-28-two.md"
         self.r.write(plan, "# Two\n\n## Goal\nTwo.\n\n## Progress log\n")
         self.r.commit("docs: plan two")
-        h = review.plan_hash(open(os.path.join(self.r.path, plan)).read())
+        h = review.plan_hash(Path(self.r.path, plan).read_text())
         self.r.commit("chore(piv): review design two", "-m", f"Piv-Review: design APPROVE plan={plan} sha256={h}")
         self.r.commit("chore(piv): review final", "-m", f"Piv-Review: final DONE tree={self.r.git.tree('HEAD')}")
         self.assertEqual(self.run_check(base), [])

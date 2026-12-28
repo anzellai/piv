@@ -34,6 +34,9 @@ Limits:
   no central enforcement.
 - Review records prove that a review ran and what it read. Anyone who can push can write one.
 - The local SHA-256 check of `piv.pyz` is weaker than the signature check in CI.
+- `piv protect` turns on "Allow GitHub Actions to create and approve pull requests", which the
+  weekly upgrade job needs. GitHub has one setting for both.
+- On GitLab, "Pipelines must succeed" and a weekly schedule are set by hand once per project.
 
 The design is in `docs/plans/2026-12-28-piv-1-2.md`. The program is in `src/piv/`. Build it
 with `python3 -I build.py`.

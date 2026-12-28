@@ -1,6 +1,7 @@
 """The `piv` command line."""
 
 import argparse
+import dataclasses
 import datetime
 import hashlib
 import importlib.resources
@@ -56,6 +57,9 @@ def validate(root: str, ran: dict | None = None, only: list[str] | None = None) 
             base_s = None
         target = ctx.default_branch
         base_tip = git.rev(f"refs/remotes/origin/{target}") or git.rev(target)
+    if base_s is not None:
+        # Exceptions come from the base, so a change cannot excuse its own findings.
+        s = dataclasses.replace(s, exceptions=base_s.exceptions)
     changed = [p for _st, p in git.changed(ctx.base, ctx.head)] if ctx.mode == "change" and ctx.base else []
     findings: list[Finding] = []
     want = set(only or STAGE_ORDER)
@@ -201,13 +205,22 @@ def cmd_protect(args) -> int:
     root = _root(args.repo)
     s = conform_mod.load_head(root) or config_mod.Settings()
     if s.host == "gitlab":
-        print("GitLab: set Settings > Merge requests > 'Pipelines must succeed', and protect the default branch.")
+        print("GitLab, once per project:")
+        print("1. Settings > Merge requests: turn on 'Pipelines must succeed'. Protect the default branch.")
+        print("2. Build > Pipeline schedules: add a weekly schedule on the default branch.")
         return 0
     repo = args.slug or run_cmd(["gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"],
                                 check=True).stdout.strip()
     checks = [{"context": "piv/validate", "integration_id": 15368}] + [
         {"context": c, "integration_id": 15368} for c in s.checks]
     names = {c["context"] for c in checks}
+    # A required check that never reports blocks every merge. Require only checks that ran on
+    # the default branch's latest commit.
+    seen = set(json.loads(_gh("api", f"repos/{repo}/commits/{s.branch}/check-runs?per_page=100",
+                             "--jq", "[.check_runs[].name]").stdout or "[]"))
+    missing = [c for c in s.checks if c not in seen]
+    if missing:
+        raise PivError(f"{repo}: {', '.join(missing)} did not report on {s.branch}; fix [test] checks first")
     rulesets = json.loads(_gh("api", f"repos/{repo}/rulesets").stdout or "[]")
     target = None
     for rs in rulesets:
@@ -275,7 +288,13 @@ def cmd_upgrade_pr(args) -> int:
     body = ("Opened by the weekly PIV job. The diff is exactly what `piv adopt` writes, "
             "so `piv/validate` accepts it without reviews. It merges when the check is green.")
     _gh("pr", "create", "--base", s.branch, "--head", branch, "--title", title, "--body", body)
-    _gh("workflow", "run", "piv.yml", "--ref", branch)
+    # GitHub starts no workflow for a pull request opened with the built-in token. Start every
+    # workflow that allows a manual run, so the required checks report on the branch head.
+    wf_dir = os.path.join(root, ".github", "workflows")
+    for name in sorted(os.listdir(wf_dir)) if os.path.isdir(wf_dir) else []:
+        with open(os.path.join(wf_dir, name), encoding="utf-8", errors="replace") as fh:
+            if name == "piv.yml" or "workflow_dispatch" in fh.read():
+                _gh("workflow", "run", name, "--ref", branch, check=False)
     _gh("pr", "merge", branch, "--auto", "--squash")
     print(f"piv: opened {branch}")
     return 0

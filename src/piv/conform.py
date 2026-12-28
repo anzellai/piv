@@ -32,6 +32,9 @@ def check(root: str, head: config_mod.Settings | None, base: config_mod.Settings
         out.append(Finding("conform", "contract", f"contract {have} is behind {CONTRACT}. Run `piv adopt`", blocking=False))
     elif contract_key(have) > contract_key(CONTRACT):
         out.append(Finding("conform", "contract", f"contract {have} is newer than this piv ({CONTRACT})"))
+    if have not in render.CONTRACTS:
+        out.append(Finding("conform", "contract", f"contract {have} is not supported by this piv"))
+        return out
     agents = _read(root, "AGENTS.md")
     if agents is None:
         out.append(Finding("conform", "agents", "AGENTS.md is missing. Run `piv adopt`", "AGENTS.md"))

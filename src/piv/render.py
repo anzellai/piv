@@ -3,7 +3,7 @@
 import importlib.resources
 import json
 
-from . import CHANNEL, CONTRACT, DIST_BRANCH, KIT_REPO, SIGNER_WORKFLOW
+from . import CHANNEL, DIST_BRANCH, KIT_REPO, SIGNER_WORKFLOW
 from .config import Settings
 
 BLOCK_BEGIN = "<!-- piv:begin"
@@ -14,10 +14,24 @@ GITHUB_SHIM = ".github/workflows/piv.yml"
 GITLAB_SHIM = ".gitlab/piv.yml"
 GITLAB_INCLUDE = "- local: .gitlab/piv.yml"
 
-CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
-UPLOAD = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2"
-GITLAB_IMAGE = "python:3.12-bookworm@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3"
-COSIGN = ("3.1.7", "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe")
+# Each supported contract keeps its own block template and pins. A repository is compared with
+# the render of the contract it declares, so a new contract never turns an older one red. A new
+# pin or block text means a new contract version, with the old entry kept until the floor moves.
+CONTRACTS = {
+    "1.2": {
+        "block": "agents-block-1.2.md",
+        "checkout": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+        "upload": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
+        "gitlab_image": "python:3.12-bookworm@sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3",
+        "cosign": ("3.1.7", "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe"),
+    },
+}
+
+
+def pins(s: Settings) -> dict:
+    if s.contract not in CONTRACTS:
+        raise KeyError(s.contract)
+    return CONTRACTS[s.contract]
 CRON = "17 5 * * 1"
 
 # Layout files `piv adopt` creates when missing. Their text is the repository's after that.
@@ -34,10 +48,10 @@ def template(name: str) -> str:
 
 
 def block(s: Settings) -> str:
-    text = template("agents-block.md")
+    text = template(pins(s)["block"])
     ci = ("the CI checks " + ", ".join(f"`{c}`" for c in s.checks)) if s.checks else ""
     values = {
-        "CONTRACT": CONTRACT,
+        "CONTRACT": s.contract,
         "TEST_LOGIC": f"`{s.test_logic}`" if s.test_logic else (ci or "the command in `piv.toml` `[test] logic`"),
         "TEST_BEHAVIOUR": f"`{s.test_behaviour}`" if s.test_behaviour else (ci or "the command in `piv.toml` `[test] behaviour`"),
         "BEHAVIOUR_DIR": s.behaviour_dir + "/",
@@ -114,9 +128,11 @@ def _build_self() -> list[str]:
 
 
 def github(s: Settings) -> str:
+    pin = pins(s)
+    CHECKOUT, UPLOAD = pin["checkout"], pin["upload"]
     fetch = _build_self() if s.kit_self else _fetch_github()
     out = [
-        f"# PIV {CONTRACT}. Rendered by `piv adopt` from piv.toml. Do not edit: `piv validate` checks it.",
+        "# PIV. Rendered by `piv adopt` from piv.toml. Do not edit: `piv validate` checks it.",
         "# The required check is `piv/validate`. Settings live in piv.toml.",
         "name: piv",
         "on:",
@@ -191,9 +207,11 @@ def github(s: Settings) -> str:
 
 
 def gitlab(s: Settings) -> str:
-    ver, sha = COSIGN
+    pin = pins(s)
+    ver, sha = pin["cosign"]
+    GITLAB_IMAGE = pin["gitlab_image"]
     out = [
-        f"# PIV {CONTRACT}. Rendered by `piv adopt` from piv.toml. Do not edit: `piv validate` checks it.",
+        "# PIV. Rendered by `piv adopt` from piv.toml. Do not edit: `piv validate` checks it.",
         "# Include it from .gitlab-ci.yml. Settings live in piv.toml.",
         "piv/validate:",
         f"  image: {_y(GITLAB_IMAGE)}",
