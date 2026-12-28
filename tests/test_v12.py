@@ -279,7 +279,8 @@ class TestRender(unittest.TestCase):
 
     def test_upgrade_runs_on_schedule_or_a_manual_default_branch_run(self):
         text = render.github(config.Settings(branch="main"))
-        self.assertIn("github.event_name == 'workflow_dispatch' && github.ref_name == 'main'", text)
+        self.assertIn("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'", text)
+        self.assertIn("group: piv-upgrade", text)
 
     def test_kit_self_builds_from_source(self):
         text = render.github(config.Settings(kit_self=True))

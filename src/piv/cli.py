@@ -282,7 +282,8 @@ def cmd_protect(args) -> int:
 
 
 def cmd_upgrade_pr(args) -> int:
-    """GitHub, weekly: open and auto-merge one pull request when the PIV files drift."""
+    """GitHub, weekly or on a manual run of the default branch: open and auto-merge one pull
+    request when the PIV files drift."""
     root = _root(args.repo)
     git = Git(root)
     writes, s, _notes = adopt_mod.plan(root)

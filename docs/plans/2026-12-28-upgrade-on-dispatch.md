@@ -44,3 +44,8 @@ any repository adopts 1.2, because later a shim change needs a new contract vers
 ## Progress log
 
 - 2026-12-28: written after #7.
+- 2026-12-28: design review said APPROVE. Added from its findings: the condition tests
+  `github.ref == 'refs/heads/<branch>'`, so a tag of the same name cannot start the job, and a
+  `piv-upgrade` concurrency group stops a scheduled and a manual run from racing. The proof of
+  the goal is S6 on the scratch repositories right after this merge. When the shim itself must
+  change, the job still only warns, as the 1.2 plan states (I6).
