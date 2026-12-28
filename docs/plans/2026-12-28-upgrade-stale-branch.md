@@ -17,19 +17,25 @@ upgrade pull request is open.
 
 ## Design
 
-1. `upgrade-pr` asks for open pull requests from `piv/upgrade`. When one is open, it waits.
-2. When none is open but the branch exists, it deletes the leftover branch and opens a new
-   upgrade pull request.
+1. `upgrade-pr` lists this repository's pull requests from `piv/upgrade`, open and closed. A
+   fork's pull request of the same name is ignored. When the lookup fails, it changes nothing.
+2. When one of them is open, it waits.
+3. When none is open and the branch exists, it deletes the branch only if its tip is exactly the
+   head of a merged upgrade pull request. Then it opens a new upgrade pull request.
+4. Any other `piv/upgrade` branch may be someone's work. The job leaves it, prints a warning
+   and waits.
 
 ## Risks and rollback
 
-- Deleting `piv/upgrade` loses nothing: no pull request uses it, and the job recreates it from
-  `piv adopt` output.
+- The job deletes only a branch whose tip is already merged. That loses no commit.
 - Rollback: revert the merge.
 
 ## Tests
 
-- `test_upgrade_pr_replaces_a_leftover_branch` and `test_upgrade_pr_waits_for_an_open_one`.
+- `test_upgrade_pr_replaces_a_merged_leftover_branch`: the branch is rebuilt.
+- `test_upgrade_pr_keeps_a_branch_that_is_not_a_merged_upgrade`: the branch survives.
+- `test_upgrade_pr_waits_for_an_open_one_and_ignores_forks`.
+- `test_upgrade_pr_does_nothing_when_the_lookup_fails`: the branch survives.
 
 ## Done criteria
 
@@ -40,3 +46,4 @@ upgrade pull request is open.
 ## Progress log
 
 - 2026-12-28: written after the second S6 run on piv-spike.
+- 2026-12-28: design review said CHANGES: a failed lookup could delete the branch. Fixed as above.

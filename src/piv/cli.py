@@ -298,13 +298,26 @@ def cmd_upgrade_pr(args) -> int:
         return 0
     # One upgrade pull request at a time. Later drift waits until it merges.
     branch = "piv/upgrade"
-    open_prs = _gh("pr", "list", "--head", branch, "--state", "open", "--json", "number", "--jq", "length",
-                   check=False).stdout.strip()
-    if open_prs not in ("", "0"):
+    listed = _gh("pr", "list", "--head", branch, "--state", "all", "--limit", "50", "--json",
+                 "number,state,headRefOid,isCrossRepository", check=False)
+    try:
+        prs = [p for p in json.loads(listed.stdout) if not p.get("isCrossRepository")]
+    except (json.JSONDecodeError, TypeError, AttributeError):
+        prs = None
+    if listed.returncode != 0 or prs is None:
+        # Never act on a failed lookup. Try again next time.
+        print(f"piv: could not list the {branch} pull requests, so nothing changes this run")
+        return 0
+    if any(p.get("state") == "OPEN" for p in prs):
         print(f"piv: the {branch} pull request is still open")
         return 0
-    if git("ls-remote", "--exit-code", "--heads", "origin", branch, check=False).returncode == 0:
-        # A merged or closed upgrade can leave its branch behind. It holds nothing open.
+    tip = git("ls-remote", "--heads", "origin", branch, check=False).stdout.split("\t")[0].strip()
+    if tip:
+        # Delete a leftover branch only when it is exactly the head of a merged upgrade pull
+        # request. Any other branch of that name may be someone's work, so wait.
+        if not any(p.get("state") == "MERGED" and p.get("headRefOid") == tip for p in prs):
+            print(f"::warning title=piv upgrade::{branch} exists without a merged upgrade pull request; remove it by hand")
+            return 0
         git("push", "-q", "origin", "--delete", branch)
     git("switch", "-q", "-c", branch)
     adopt_mod.apply(root, writes)
