@@ -313,18 +313,29 @@ def cmd_upgrade_pr(args) -> int:
             "so `piv/validate` accepts it without reviews. It merges when the check is green.")
     _gh("pr", "create", "--base", s.branch, "--head", branch, "--title", title, "--body", body)
     # GitHub holds the runs of a pull request opened with the built-in token until someone
-    # approves them. Approve the runs of this branch. They run the branch's workflows, which are
-    # the default branch's, because this job never changes a workflow file.
+    # approves them. Approve only runs of the commit this job just pushed, from this repository,
+    # for the pull_request event. A fork's branch of the same name is never approved. The runs
+    # use the default branch's workflow files, because this job never changes one.
     repo = os.environ.get("GITHUB_REPOSITORY", "")
-    approved = 0
+    head = git.rev("HEAD")
+    approved: set[int] = set()
+    quiet = 0
     for _ in range(12):
-        out = _gh("api", f"repos/{repo}/actions/runs?branch={branch}&status=action_required", "--jq",
-                  "[.workflow_runs[].id]", check=False).stdout
-        ids = json.loads(out or "[]")
-        for run_id in ids:
-            if _gh("api", "-X", "POST", f"repos/{repo}/actions/runs/{run_id}/approve", check=False).returncode == 0:
-                approved += 1
-        if ids:
+        out = _gh("api", f"repos/{repo}/actions/runs?head_sha={head}&status=action_required", "--jq",
+                  "[.workflow_runs[]|{id, event, sha: .head_sha, repo: .head_repository.full_name}]",
+                  check=False).stdout
+        new = 0
+        for run in json.loads(out or "[]"):
+            if run.get("event") != "pull_request" or run.get("sha") != head or run.get("repo") != repo:
+                continue
+            if run["id"] in approved:
+                continue
+            if _gh("api", "-X", "POST", f"repos/{repo}/actions/runs/{run['id']}/approve", check=False).returncode == 0:
+                approved.add(run["id"])
+                new += 1
+        # After the first approval, wait three quiet polls for runs that are held later.
+        quiet = 0 if new else quiet + 1
+        if approved and quiet >= 3:
             break
         time.sleep(10)
     if not approved:

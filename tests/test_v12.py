@@ -513,12 +513,28 @@ class TestCommands(Base):
         from unittest import mock
         from piv import cli
         self.drift()
-        gh = FakeGh([("status=action_required", "[11, 12]"), ("rules/branches", "[\"piv/validate\"]")])
+        import json
+
+        class Held(FakeGh):
+            def __call__(inner, *args, input=None, check=True):
+                joined = " ".join(args)
+                if "status=action_required" in joined:
+                    head = joined.split("head_sha=")[1].split("&")[0]
+                    runs = [{"id": 11, "event": "pull_request", "sha": head, "repo": "o/r"},
+                            {"id": 12, "event": "pull_request", "sha": head, "repo": "fork/r"},
+                            {"id": 13, "event": "pull_request_target", "sha": head, "repo": "o/r"},
+                            {"id": 14, "event": "pull_request", "sha": "0" * 40, "repo": "o/r"}]
+                    inner.calls.append((args, input))
+                    return subprocess.CompletedProcess(args, 0, json.dumps(runs), "")
+                return super().__call__(*args, input=input, check=check)
+        self.drift()
+        gh = Held([("rules/branches", "[\"piv/validate\"]")])
         with mock.patch.object(cli, "_gh", gh), mock.patch.object(cli.time, "sleep", lambda s: None), \
                 mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
             self.assertEqual(cli.cmd_upgrade_pr(self.args()), 0)
         approved = [a[3] for a, _ in gh.calls if len(a) > 3 and a[3].endswith("/approve")]
-        self.assertEqual(approved, ["repos/o/r/actions/runs/11/approve", "repos/o/r/actions/runs/12/approve"])
+        # Only this repository's pull_request run of the pushed commit, once.
+        self.assertEqual(approved, ["repos/o/r/actions/runs/11/approve"])
         self.assertFalse(any(a[:2] == ("workflow", "run") for a, _ in gh.calls))
 
     def test_upgrade_pr_starts_only_named_workflows(self):
