@@ -82,9 +82,18 @@ def get(name: str) -> str:
     url, sha, member = builds[p]
     target = os.path.join(cache_dir(), f"{name}-{sha[:16]}")
     if os.path.isfile(target):
-        return target
+        # Check the cached file again, so a changed cache cannot swap a scanner.
+        with open(target, "rb") as fh:
+            cached = fh.read()
+        if not member and hashlib.sha256(cached).hexdigest() == sha:
+            return target
+        if member and os.path.isfile(target + ".sha256"):
+            with open(target + ".sha256", encoding="utf-8") as fh:
+                if fh.read().strip() == hashlib.sha256(cached).hexdigest():
+                    return target
+        os.remove(target)
     mirror = os.environ.get("PIV_MIRROR", GH).rstrip("/")
-    with urllib.request.urlopen(f"{mirror}/{url}", timeout=120) as resp:  # noqa: S310 pinned host
+    with urllib.request.urlopen(f"{mirror}/{url}", timeout=120) as resp:
         data = resp.read()
     got = hashlib.sha256(data).hexdigest()
     if got != sha:
@@ -100,6 +109,9 @@ def get(name: str) -> str:
         fh.write(data)
     os.chmod(tmp, os.stat(tmp).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     os.replace(tmp, target)
+    if member:
+        with open(target + ".sha256", "w", encoding="utf-8") as fh:
+            fh.write(hashlib.sha256(data).hexdigest())
     return target
 
 

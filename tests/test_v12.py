@@ -400,6 +400,131 @@ class TestReview(Base):
         self.assertEqual(self.run_check(base), [])
 
 
+class FakeGh:
+    """Records gh calls and answers them from a table of (substring, stdout)."""
+
+    def __init__(self, answers):
+        self.answers, self.calls = answers, []
+
+    def __call__(self, *args, input=None, check=True):
+        self.calls.append((args, input))
+        joined = " ".join(args)
+        out = next((v for k, v in self.answers if k in joined), "")
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+
+class TestCommands(Base):
+    def setUp(self):
+        super().setUp()
+        self.r.write(".github/workflows/ci.yml", "on:\n  pull_request:\njobs:\n  test:\n    runs-on: x\n")
+        self.r.adopt()
+        s = conform.load_head(self.r.path)
+        s.checks, s.workflows = ["test"], ["ci.yml"]
+        self.r.write("piv.toml", config.dump(s))
+        self.r.adopt()
+        self.r.commit("ci: adopt PIV")
+        self.r.push()
+
+    def args(self, **kw):
+        import argparse
+        return argparse.Namespace(repo=self.r.path, slug="o/r", **kw)
+
+    def test_protect_swaps_the_11_checks(self):
+        import json
+        from unittest import mock
+        from piv import cli
+        ruleset = {"id": 7, "name": "PIV main", "target": "branch", "source_type": "Repository",
+                   "enforcement": "active", "conditions": {}, "rules": [
+                       {"type": "deletion"},
+                       {"type": "required_status_checks", "parameters": {"required_status_checks": [
+                           {"context": "piv / rules"}, {"context": "piv / scan"}, {"context": "other"}]}}]}
+        gh = FakeGh([("check-runs", json.dumps(["test", "piv/validate"])), ("pr list", ""),
+                     ("rulesets/7", json.dumps(ruleset)), ("rulesets", json.dumps([{"id": 7}]))])
+        with mock.patch.object(cli, "_gh", gh):
+            self.assertEqual(cli.cmd_protect(self.args()), 0)
+        put = next(i for a, i in gh.calls if "PUT" in a and "rulesets/7" in " ".join(a))
+        contexts = [c["context"] for r in json.loads(put)["rules"] if r["type"] == "required_status_checks"
+                    for c in r["parameters"]["required_status_checks"]]
+        self.assertEqual(sorted(contexts), ["other", "piv/validate", "test"])
+        self.assertTrue(any("allow_auto_merge=true" in a for a, _ in gh.calls))
+
+    def test_protect_refuses_a_check_that_never_ran(self):
+        import json
+        from unittest import mock
+        from piv import cli
+        gh = FakeGh([("check-runs", json.dumps(["piv/validate"])), ("pr list", "")])
+        with mock.patch.object(cli, "_gh", gh), self.assertRaises(PivError):
+            cli.cmd_protect(self.args())
+
+    def test_protect_without_rulesets_is_advisory(self):
+        import json
+        from unittest import mock
+        from piv import cli
+
+        class NoRulesets(FakeGh):
+            def __call__(self, *args, input=None, check=True):
+                if args[-1].endswith("/rulesets"):
+                    return subprocess.CompletedProcess(args, 1, "", "Upgrade to GitHub Pro")
+                return super().__call__(*args, input=input, check=check)
+        gh = NoRulesets([("check-runs", json.dumps(["test"])), ("pr list", "")])
+        with mock.patch.object(cli, "_gh", gh):
+            self.assertEqual(cli.cmd_protect(self.args()), 0)
+        self.assertFalse(any("allow_auto_merge=true" in a for a, _ in gh.calls))
+
+    def drift(self):
+        with open(os.path.join(self.r.path, "AGENTS.md")) as fh:
+            text = fh.read()
+        self.r.write("AGENTS.md", text.replace("mandatory", "MANDATORY"))
+        self.r.commit("docs: drift")
+        self.r.push()
+
+    def test_upgrade_pr_starts_only_named_workflows(self):
+        from unittest import mock
+        from piv import cli
+        self.drift()
+        gh = FakeGh([("rules/branches", "[\"piv/validate\",\"test\"]")])
+        with mock.patch.object(cli, "_gh", gh), mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
+            self.assertEqual(cli.cmd_upgrade_pr(self.args()), 0)
+        runs = [a[2] for a, _ in gh.calls if a[:2] == ("workflow", "run")]
+        self.assertEqual(runs, ["piv.yml", "ci.yml"])
+        self.assertTrue(any(a[:2] == ("pr", "merge") for a, _ in gh.calls))
+        self.assertIn("piv/upgrade", sh(self.r.path, "git", "ls-remote", "--heads", "origin"))
+        # The pushed branch is exactly the adopt output, so it needs no review.
+        head = self.r.git.rev("HEAD")
+        base = self.r.git.rev("origin/main")
+        self.assertTrue(review.is_upgrade(self.r.git, base, head,
+                                          [p for _s, p in self.r.git.changed(base, head)], self.r.path))
+
+    def test_upgrade_pr_waits_where_nothing_is_required(self):
+        from unittest import mock
+        from piv import cli
+        self.drift()
+        gh = FakeGh([("rules/branches", "[]")])
+        with mock.patch.object(cli, "_gh", gh), mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
+            cli.cmd_upgrade_pr(self.args())
+        self.assertFalse(any(a[:2] == ("pr", "merge") for a, _ in gh.calls))
+
+    def test_upgrade_pr_skips_workflow_changes(self):
+        from unittest import mock
+        from piv import cli
+        with open(os.path.join(self.r.path, render.GITHUB_SHIM)) as fh:
+            text = fh.read()
+        self.r.write(render.GITHUB_SHIM, text + "# edit\n")
+        self.r.commit("ci: drift")
+        self.r.push()
+        gh = FakeGh([])
+        with mock.patch.object(cli, "_gh", gh):
+            cli.cmd_upgrade_pr(self.args())
+        self.assertEqual(gh.calls, [])
+
+    def test_kit_self_outside_the_kit_fails(self):
+        from unittest import mock
+        s = conform.load_head(self.r.path)
+        s.kit_self = True
+        with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
+            self.assertIn("conform.kit", [f.key for f in conform.check(self.r.path, s, None, TODAY)])
+
+
 class TestStages(Base):
     def test_broken_link_blocks_on_a_change(self):
         self.r.write("docs/a.md", "[x](missing.md) and [y](https://example.com) and [z](#top)\n")

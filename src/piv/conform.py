@@ -4,7 +4,7 @@ import datetime
 import os
 import re
 
-from . import CONTRACT, FLOOR, contract_key
+from . import CONTRACT, FLOOR, KIT_REPO, contract_key
 from . import config as config_mod
 from . import render
 from .util import Finding, PivError
@@ -16,6 +16,15 @@ def _read(root: str, path: str) -> str | None:
         return None
     with open(full, encoding="utf-8", errors="replace") as fh:
         return fh.read()
+
+
+def _slug(root: str) -> str:
+    slug = os.environ.get("GITHUB_REPOSITORY") or os.environ.get("CI_PROJECT_PATH")
+    if slug:
+        return slug
+    cfg = _read(root, ".git/config") or ""
+    m = re.search(r"url = \S*?[:/]([\w.-]+/[\w.-]+?)(\.git)?$", cfg, re.M)
+    return m.group(1) if m else ""
 
 
 def check(root: str, head: config_mod.Settings | None, base: config_mod.Settings | None,
@@ -36,6 +45,8 @@ def check(root: str, head: config_mod.Settings | None, base: config_mod.Settings
     if have not in render.CONTRACTS:
         out.append(Finding("conform", "contract", f"contract {have} is not supported by this piv"))
         return out
+    if head.kit_self and _slug(root) != KIT_REPO:
+        out.append(Finding("conform", "kit", "[kit] self is only for the PIV kit repository", "piv.toml"))
     agents = _read(root, "AGENTS.md")
     if agents is None:
         out.append(Finding("conform", "agents", "AGENTS.md is missing. Run `piv adopt`", "AGENTS.md"))

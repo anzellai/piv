@@ -217,20 +217,21 @@ def cmd_protect(args) -> int:
     names = {c["context"] for c in checks}
     # A required check that never reports blocks every merge. Require only checks that ran on
     # the default branch's latest commit or on the latest merged pull request.
-    def names(ref):
+    def ran_on(ref):
         out = _gh("api", f"repos/{repo}/commits/{ref}/check-runs?per_page=100", "--jq",
                   "[.check_runs[].name]", check=False).stdout
         return set(json.loads(out or "[]"))
-    seen = names(s.branch)
+    seen = ran_on(s.branch)
     last = _gh("pr", "list", "-R", repo, "--state", "merged", "--limit", "1", "--json", "headRefOid",
                "--jq", ".[0].headRefOid // empty", check=False).stdout.strip()
     if last:
-        seen |= names(last)
+        seen |= ran_on(last)
     missing = [c for c in s.checks if c not in seen]
     if missing:
         raise PivError(f"{repo}: {', '.join(missing)} did not report on {s.branch}; fix [test] checks first")
     for wf in s.workflows:
-        text = open(os.path.join(root, ".github", "workflows", wf), encoding="utf-8").read()
+        with open(os.path.join(root, ".github", "workflows", wf), encoding="utf-8") as fh:
+            text = fh.read()
         if re.search(r"^\s+paths(-ignore)?:", text, re.M):
             raise PivError(f"{wf} uses path filters, so its checks would not report on every pull request")
     listed = _gh("api", f"repos/{repo}/rulesets", check=False)

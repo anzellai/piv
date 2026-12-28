@@ -65,6 +65,11 @@ def is_upgrade(git: Git, base: str, head: str, changed: list[str], root: str) ->
     import tempfile
     if not changed:
         return False
+    # Only an upgrade from a 1.2 or later base is recomputed. A first adoption or a move from
+    # 1.1 depends on the date and the clone, so it is an ordinary reviewed change.
+    raw = git.show(base, config_mod.PATH)
+    if raw is None or b"[tier]" in raw or b"[review]" in raw:
+        return False
     tmp = tempfile.mkdtemp(prefix="piv-adopt-")
     try:
         work = os.path.join(tmp, "w")
