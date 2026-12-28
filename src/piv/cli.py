@@ -298,9 +298,14 @@ def cmd_upgrade_pr(args) -> int:
         return 0
     # One upgrade pull request at a time. Later drift waits until it merges.
     branch = "piv/upgrade"
-    if git("ls-remote", "--exit-code", "--heads", "origin", branch, check=False).returncode == 0:
-        print(f"piv: {branch} is still open")
+    open_prs = _gh("pr", "list", "--head", branch, "--state", "open", "--json", "number", "--jq", "length",
+                   check=False).stdout.strip()
+    if open_prs not in ("", "0"):
+        print(f"piv: the {branch} pull request is still open")
         return 0
+    if git("ls-remote", "--exit-code", "--heads", "origin", branch, check=False).returncode == 0:
+        # A merged or closed upgrade can leave its branch behind. It holds nothing open.
+        git("push", "-q", "origin", "--delete", branch)
     git("switch", "-q", "-c", branch)
     adopt_mod.apply(root, writes)
     git("add", "-A", "--", *writes.keys())

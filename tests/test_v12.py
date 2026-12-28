@@ -554,6 +554,26 @@ class TestCommands(Base):
         self.assertTrue(review.is_upgrade(self.r.git, base, head,
                                           [p for _s, p in self.r.git.changed(base, head)], self.r.path))
 
+    def test_upgrade_pr_replaces_a_leftover_branch(self):
+        from unittest import mock
+        from piv import cli
+        self.drift()
+        sh(self.r.path, "git", "push", "-q", "origin", "HEAD:refs/heads/piv/upgrade")
+        gh = FakeGh([("pr list", "0"), ("rules/branches", "[]")])
+        with mock.patch.object(cli, "_gh", gh), mock.patch.object(cli.time, "sleep", lambda s: None), \
+                mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
+            cli.cmd_upgrade_pr(self.args())
+        self.assertTrue(any(a[:2] == ("pr", "create") for a, _ in gh.calls))
+
+    def test_upgrade_pr_waits_for_an_open_one(self):
+        from unittest import mock
+        from piv import cli
+        self.drift()
+        gh = FakeGh([("pr list", "1")])
+        with mock.patch.object(cli, "_gh", gh):
+            cli.cmd_upgrade_pr(self.args())
+        self.assertFalse(any(a[:2] == ("pr", "create") for a, _ in gh.calls))
+
     def test_upgrade_pr_waits_where_nothing_is_required(self):
         from unittest import mock
         from piv import cli
