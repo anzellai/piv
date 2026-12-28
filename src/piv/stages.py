@@ -281,11 +281,8 @@ def containers(ctx: Context, git: Git, root: str, s: Settings) -> list[Finding]:
             if not os.path.isfile(full):
                 continue
             proc = subprocess.run([exe, "-f", "json", "--no-fail", full], capture_output=True, text=True)
-            # Hadolint exits 1 with no JSON when it cannot parse the file. Other codes are crashes.
-            if proc.returncode == 1 and not (proc.stdout or "").strip().startswith("["):
-                res[(p, "parse")] = Finding("containers", "parse", f"hadolint could not parse {p}", p, blocking=False)
-                continue
-            for it in _json(proc, "hadolint", ok=(0, 1)):
+            # With --no-fail hadolint exits 0, and reports a file it cannot parse as DL1000.
+            for it in _json(proc, "hadolint", ok=(0,)):
                 if it.get("level") != "error" or s.excepted(f"containers.{it.get('code')}", p):
                     continue
                 res[(p, it.get("code"), it.get("message"))] = Finding("containers", it.get("code", "?"), it.get("message", ""), p, it.get("line"))
