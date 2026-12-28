@@ -242,6 +242,18 @@ class TestContracts(Base):
         self.assertEqual([f.key for f in review.check(self.r.git, base, self.r.git.rev("HEAD"), s, self.r.path)
                           if f.blocking], [])
 
+    def test_retry_loop_never_turns_a_failed_check_into_a_pass(self):
+        text = render.github(config.Settings(contract="1.3"))
+        lines = text.splitlines()
+        start = next(i for i, l in enumerate(lines) if l.strip() == "for i in 1 2 3; do")
+        end = next(i for i in range(start, len(lines)) if lines[i].strip() == "done")
+        loop = "\n".join(l.strip() for l in lines[start:end + 1])
+        for check, code in (("false", 1), ("true", 0)):
+            script = f"set -eu\nRUNNER_TEMP=/tmp\ngh() {{ {check}; }}\nsleep() {{ :; }}\n{loop}\necho after\n"
+            out = subprocess.run(["sh", "-c", script], capture_output=True, text=True)
+            self.assertEqual(out.returncode, code, check)
+            self.assertEqual("after" in out.stdout, code == 0, check)
+
     def test_shim_header_names_no_version(self):
         self.assertNotIn(CONTRACT, render.github(config.Settings()).splitlines()[0])
 
@@ -519,6 +531,21 @@ class TestReview(Base):
                 finally:
                     self.r = saved
                     r.close()
+
+    def test_bot_composite_action_bump_with_plain_title_needs_nothing(self):
+        comp = "runs:\n  using: composite\n  steps:\n    - uses: {}\n"
+        self.r.write(".github/actions/setup/action.yml", comp.format("actions/setup-go@" + "a" * 40 + " # v6"))
+        base = self.adopted()
+        self.bot_commit({".github/actions/setup/action.yml": comp.format("actions/setup-go@" + "b" * 40 + " # v7")},
+                        msg="Bump actions/setup-go from 6.5.0 to 7.1.0 in /.github/actions/setup")
+        self.assertEqual(self.run_check(base), [])
+
+    def test_person_plain_title_still_fails(self):
+        base = self.adopted()
+        sh(self.r.path, "git", "switch", "-q", "-c", "me")
+        self.r.write("docs/a.md", "# a\n")
+        self.r.commit("Bump the docs")
+        self.assertIn("review.subject", self.run_check(base))
 
     def test_bot_swap_between_steps_needs_reviews(self):
         two = "jobs:\n  t:\n    steps:\n      - uses: {}\n        with:\n          token: x\n      - uses: {}\n"

@@ -100,7 +100,10 @@ def _only_action_pins(git: Git, base: str, head: str, path: str) -> bool:
     """True when a workflow change only moves existing `uses:` pins to other full commit SHAs, as
     Dependabot's actions updates do. A new or removed step, a different action, a tag or branch
     ref, or any other edit keeps the high-risk rule."""
-    if not (path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml"))):
+    workflow = path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml"))
+    # A composite action's own `uses:` steps, as in .github/actions/<name>/action.yml.
+    composite = path.startswith(".github/actions/") and path.rsplit("/", 1)[-1] in ("action.yml", "action.yaml")
+    if not (workflow or composite):
         return False
     out = git.out("diff", "--no-renames", "--no-ext-diff", "--no-textconv", "-U0", f"{base}...{head}", "--", path)
     hunks: list[tuple[list, list]] = []
@@ -240,6 +243,9 @@ def check(git: Git, base: str, head: str, s: config_mod.Settings, root: str,
         if len(c["parents"]) > 1:
             continue
         subj = c["subject"]
+        # Bots choose their own subjects. The subject rules are for people.
+        if c["author"] in BOTS:
+            continue
         if not SUBJECT.match(subj):
             out.append(Finding("review", "subject", f"commit {c['sha'][:7]} subject is not a Conventional Commit: {subj[:80]!r}"))
         elif SUBJECT.match(subj).group("type") not in TYPES:

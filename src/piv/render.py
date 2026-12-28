@@ -258,6 +258,23 @@ def github(s: Settings) -> str:
     return "\n".join(out) + "\n"
 
 
+def _cosign_verify(retry: bool) -> list[str]:
+    cmd = [
+        '"$tmp/cosign" verify-blob-attestation --bundle "$tmp/piv.sigstore.json" --new-bundle-format \\',
+        "  --type https://slsa.dev/provenance/v1 \\",
+        "  --certificate-oidc-issuer https://token.actions.githubusercontent.com \\",
+        f"  --certificate-identity https://github.com/{KIT_REPO}/{SIGNER_WORKFLOW}@refs/heads/main \\",
+        '  "$tmp/piv.pyz"',
+    ]
+    if not retry:
+        return ["      " + cmd[0]] + ["      " + c for c in cmd[1:]]
+    # The check fetches signing roots over the network. A tampered file fails every try.
+    return (["      for i in 1 2 3; do", "        if " + cmd[0]]
+            + ["          " + c.lstrip() for c in cmd[1:-1]]
+            + ["          " + cmd[-1].lstrip() + "; then break; fi",
+               '        [ "$i" = 3 ] && exit 1', "        sleep 5", "      done"])
+
+
 def gitlab(s: Settings) -> str:
     pin = pins(s)
     ver, sha = pin["cosign"]
@@ -297,11 +314,7 @@ def gitlab(s: Settings) -> str:
         f'      url="https://raw.githubusercontent.com/{KIT_REPO}/$rev/{CHANNEL}"',
         f'      {curl} "$tmp/piv.pyz" "$url/piv.pyz"',
         f'      {curl} "$tmp/piv.sigstore.json" "$url/piv.pyz.sigstore.json"',
-        '      "$tmp/cosign" verify-blob-attestation --bundle "$tmp/piv.sigstore.json" --new-bundle-format \\',
-        "        --type https://slsa.dev/provenance/v1 \\",
-        "        --certificate-oidc-issuer https://token.actions.githubusercontent.com \\",
-        f"        --certificate-identity https://github.com/{KIT_REPO}/{SIGNER_WORKFLOW}@refs/heads/main \\",
-        '        "$tmp/piv.pyz"',
+        *_cosign_verify(retry),
         '      python3 -I "$tmp/piv.pyz" run',
         "  artifacts:",
         "    when: always",
