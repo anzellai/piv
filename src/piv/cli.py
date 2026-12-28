@@ -90,7 +90,8 @@ def validate(root: str, ran: dict | None = None, only: list[str] | None = None) 
             elif stage == "dast":
                 findings += stages.dast(ctx, root, s)
         except PivError as e:
-            findings.append(Finding(stage, "error", str(e)))
+            # A broken scanner blocks a change. On the default branch it reports, like the scans.
+            findings.append(Finding(stage, "error", str(e), blocking=stage == "conform" or ctx.mode == "change"))
     if ran is not None:
         findings += stages.results(root, s, ran)
     for f in findings:
@@ -212,8 +213,8 @@ def cmd_protect(args) -> int:
         return 0
     repo = args.slug or run_cmd(["gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"],
                                 check=True).stdout.strip()
-    checks = [{"context": "piv/validate", "integration_id": 15368}] + [
-        {"context": c, "integration_id": 15368} for c in s.checks]
+    # piv/validate must come from GitHub Actions. A named test check may come from any app.
+    checks = [{"context": "piv/validate", "integration_id": 15368}] + [{"context": c} for c in s.checks]
     names = {c["context"] for c in checks}
     # A required check that never reports blocks every merge. Require only checks that ran on
     # the default branch's latest commit or on the latest merged pull request.

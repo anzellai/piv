@@ -1,4 +1,4 @@
-"""Tests for PIV 1.2 (src/piv). Scanner stages are covered by CI runs, not here."""
+"""Tests for PIV 1.2 (src/piv). Scanner tests need the pinned tools and the network."""
 
 import datetime
 import os
@@ -523,6 +523,97 @@ class TestCommands(Base):
         s.kit_self = True
         with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
             self.assertIn("conform.kit", [f.key for f in conform.check(self.r.path, s, None, TODAY)])
+
+
+def _scanners_ready() -> bool:
+    from piv import tools
+    try:
+        for name in ("betterleaks", "osv-scanner", "opengrep", "zizmor", "actionlint", "hadolint"):
+            tools.get(name)
+        return True
+    except Exception:
+        if os.environ.get("PIV_REQUIRE_SCANNERS"):
+            raise
+        return False
+
+
+@unittest.skipUnless(_scanners_ready(), "pinned scanners are not available here")
+class TestScanners(Base):
+    """A passing and a failing case for each scanner stage, with the real pinned tools."""
+
+    def change(self, files, msg="fix: change"):
+        base = self.adopted()
+        sh(self.r.path, "git", "switch", "-q", "-c", "work")
+        for p, t in files.items():
+            self.r.write(p, t)
+        head = self.r.commit(msg)
+        return Context("local", "change", head, base, "local", "main"), conform.load_head(self.r.path)
+
+    def blocking(self, findings):
+        return [f.key for f in findings if f.blocking]
+
+    def test_secrets(self):
+        import random
+        import string
+        rnd = random.Random(7)
+        token = "ghp_" + "".join(rnd.choice(string.ascii_letters + string.digits) for _ in range(36))
+        ctx, s = self.change({"conf.py": f'token = "{token}"\n'})
+        self.assertTrue(self.blocking(stages.secrets(ctx, self.r.git, self.r.path, s)))
+        self.r.write("conf.py", "token = None\n")
+        clean = Context("local", "change", self.r.commit("fix: drop"), ctx.head, "local", "main")
+        self.assertEqual(self.blocking(stages.secrets(clean, self.r.git, self.r.path, s)), [])
+        branch = Context("local", "branch", ctx.head, None, "push", "main", ctx.base)
+        out = stages.secrets(branch, self.r.git, self.r.path, s)
+        self.assertTrue(out and not self.blocking(out))
+
+    def test_sast_blocks_only_new_errors(self):
+        ctx, s = self.change({"a.py": "eval(x)\n"})
+        self.assertIn("sast.python-eval", self.blocking(stages.sast(ctx, self.r.git, self.r.path, s)))
+        again = Context("local", "change", self.r.commit("fix: empty"), ctx.head, "local", "main")
+        self.assertEqual(self.blocking(stages.sast(again, self.r.git, self.r.path, s)), [])
+
+    def test_ci_config(self):
+        bad = ("on: pull_request_target\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n"
+               "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n"
+               "        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n"
+               "      - run: make\n")
+        ctx, s = self.change({".github/workflows/x.yml": bad})
+        self.assertTrue(self.blocking(stages.ci(ctx, self.r.git, self.r.path, s)))
+
+    def test_ci_config_clean(self):
+        ctx, s = self.change({"docs/a.md": "# a\n"})
+        self.assertEqual(self.blocking(stages.ci(ctx, self.r.git, self.r.path, s)), [])
+
+    def test_containers(self):
+        ctx, s = self.change({"Dockerfile": "FROM alpine:3.21\nWORKDIR app\n"})
+        self.assertIn("containers.DL3000", self.blocking(stages.containers(ctx, self.r.git, self.r.path, s)))
+        self.r.write("Dockerfile", "FROM alpine:3.21\nWORKDIR /app\n")
+        fixed = Context("local", "change", self.r.commit("fix: workdir"), ctx.base, "local", "main")
+        self.assertEqual(self.blocking(stages.containers(fixed, self.r.git, self.r.path, s)), [])
+
+    def test_deps(self):
+        lock = ('{"name": "x", "lockfileVersion": 3, "requires": true, "packages": {'
+                '"": {"name": "x", "dependencies": {"lodash": "4.17.15"}},'
+                '"node_modules/lodash": {"version": "4.17.15"}}}\n')
+        ctx, s = self.change({"package-lock.json": lock}, msg="deps: add lodash")
+        out = stages.deps(ctx, self.r.git, self.r.path, s)
+        self.assertTrue(self.blocking(out), [f.message for f in out])
+        clean = Context("local", "change", self.r.commit("fix: empty"), ctx.head, "local", "main")
+        self.assertEqual(self.blocking(stages.deps(clean, self.r.git, self.r.path, s)), [])
+
+
+class TestBuild(unittest.TestCase):
+    def test_build_is_reproducible(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        sys.path.insert(0, root)
+        import build
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = os.path.join(tmp, "a.pyz"), os.path.join(tmp, "b.pyz")
+            build.build(a)
+            build.build(b)
+            self.assertEqual(Path(a).read_bytes(), Path(b).read_bytes())
+            out = subprocess.run([sys.executable, "-I", a, "selftest"], capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, out.stderr)
 
 
 class TestStages(Base):

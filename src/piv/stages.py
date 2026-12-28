@@ -120,7 +120,7 @@ def secrets(ctx: Context, git: Git, root: str, s: Settings) -> list[Finding]:
             continue
         sha = (f.get("attributes") or {}).get("git.sha", "")[:7]
         out.append(Finding("secrets", f.get("rule_id", "?"), f"possible secret in commit {sha}; rotate it, then rewrite the branch",
-                           path, loc.get("start_line")))
+                           path, loc.get("start_line"), blocking=ctx.mode == "change"))
     return out
 
 
@@ -185,11 +185,16 @@ def sast(ctx: Context, git: Git, root: str, s: Settings) -> list[Finding]:
         cmd = [exe, "scan", "--config", cfg, "--json", "--quiet", "--no-git-ignore"]
         if ctx.mode == "change" and ctx.base:
             cmd += ["--baseline-commit", ctx.base]
-        proc = subprocess.run(cmd + ["."], cwd=root, capture_output=True, text=True)
+        # Scan a clean copy of the head. Test commands may have changed the working tree.
+        with base_tree(git, ctx.head) as work:
+            proc = subprocess.run(cmd + ["."], cwd=work, capture_output=True, text=True)
     try:
         data = json.loads(proc.stdout or "{}")
     except json.JSONDecodeError as e:
         raise PivError(f"opengrep failed: {proc.stderr.strip()[-400:]}") from e
+    errors = [e for e in data.get("errors") or [] if (e.get("level") or "error") == "error"]
+    if errors and not data.get("results"):
+        raise PivError(f"opengrep reported errors: {str(errors[0].get('message', ''))[:300]}")
     for r in data.get("results") or []:
         rule = r.get("check_id", "?").split(".")[-1]
         path = r.get("path")
