@@ -449,6 +449,22 @@ class TestReview(Base):
                     self.r = saved
                     r.close()
 
+    def test_a_real_shaped_dependabot_actions_update_qualifies(self):
+        # Shaped like a real Dependabot actions update: two jobs, comments after each pin, a
+        # `with:` block left alone, a `name:` step and two files.
+        before = ("jobs:\n  build:\n    steps:\n      - uses: actions/checkout@{a} # v7.0.1\n"
+                  "        with:\n          fetch-depth: 0\n      - uses: actions/setup-go@{b} # v7\n"
+                  "      - run: make\n  smoke:\n    steps:\n      - name: Agent\n"
+                  "        uses: example/ssh-agent@{c} # {v}\n")
+        old = dict(a="1" * 40, b="2" * 40, c="3" * 40, v="v0.9.0")
+        new = dict(a="4" * 40, b="5" * 40, c="6" * 40, v="v0.10.0")
+        self.r.write(".github/workflows/ci.yml", before.format(**old))
+        self.r.write(".github/workflows/release.yml", WF.format("actions/upload-artifact@" + "7" * 40 + " # v7"))
+        base = self.adopted()
+        self.bot_commit({".github/workflows/ci.yml": before.format(**new),
+                         ".github/workflows/release.yml": WF.format("actions/upload-artifact@" + "8" * 40 + " # v7.1")})
+        self.assertEqual(self.run_check(base), [])
+
     def test_bot_swap_between_steps_needs_reviews(self):
         two = "jobs:\n  t:\n    steps:\n      - uses: {}\n        with:\n          token: x\n      - uses: {}\n"
         a, b = "actions/checkout@" + "a" * 40, "other/tool@" + "b" * 40
@@ -464,12 +480,13 @@ class TestReview(Base):
         base = self.adopted()
         self.bot_commit({".github/workflows/ci.yml": WF.format("actions/checkout@" + "b" * 40)})
         event = os.path.join(self.r.tmp, "event.json")
-        for login, ok in (("dependabot[bot]", True), ("someone", False)):
+        for login, sender, ok in (("dependabot[bot]", "dependabot[bot]", True), ("someone", "someone", False),
+                                  ("dependabot[bot]", "someone", False)):
             with open(event, "w") as fh:
-                json.dump({"pull_request": {"user": {"login": login}}}, fh)
+                json.dump({"pull_request": {"user": {"login": login}}, "sender": {"login": sender}}, fh)
             with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_PATH": event}):
                 result = self.run_check(base)
-            self.assertEqual(result == [], ok, login)
+            self.assertEqual(result == [], ok, (login, sender))
 
     def test_bot_added_or_removed_step_needs_reviews(self):
         pin = "actions/checkout@" + "a" * 40

@@ -108,7 +108,8 @@ def _only_action_pins(git: Git, base: str, head: str, path: str) -> bool:
         if line.startswith("@@"):
             hunks.append(([], []))
             continue
-        if line.startswith(("+++", "---")) or line[:1] not in "+-" or not hunks:
+        # File headers come before the first hunk. Inside a hunk every +/- line counts.
+        if not hunks or line[:1] not in "+-":
             continue
         m = USES.match(line)
         if not m or m.group("target").startswith("./"):
@@ -141,7 +142,11 @@ def _bot_pull_request() -> bool | None:
         pr = (_json.load(fh) or {}).get("pull_request")
     if not pr:
         return False
-    return (pr.get("user") or {}).get("login") in BOTS
+    # The bot must have opened the pull request and made the push that started this run. A
+    # person's push onto a bot's branch falls back to the normal rules.
+    with open(path, encoding="utf-8") as fh:
+        sender = ((_json.load(fh) or {}).get("sender") or {}).get("login")
+    return (pr.get("user") or {}).get("login") in BOTS and sender in BOTS
 
 
 def floor(git: Git, base: str, head: str, s: config_mod.Settings, commits: list[dict]) -> tuple[int, list[str]]:
