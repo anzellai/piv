@@ -20,10 +20,12 @@ file updates. Today they need a plan and both reviews, because they change workf
 
 ## Design
 
-1. A change by a known bot whose every path is a lock file, or a workflow file where every
-   changed line is a `uses:` reference with a `@` pin, is a dependency update. It needs no plan
-   and no review.
-2. Any other changed line in a workflow file keeps the high-risk rule.
+1. A change by a known bot whose every path is a lock file, or a workflow file where the change
+   only moves existing pins, is a dependency update. It needs no plan and no review.
+2. "Only moves existing pins" means: every changed line is a `uses: owner/repo[/path]@ref`
+   line, every added line pins a full 40-character commit SHA, and the added and removed lines
+   name the same actions one for one. A new or removed step, a different action, a tag or
+   branch ref, a local `./` action or any other edit keeps the high-risk rule.
 3. The CI-config stage still runs zizmor and actionlint on the new pins.
 
 ## Risks and rollback
@@ -34,15 +36,19 @@ file updates. Today they need a plan and both reviews, because they change workf
 
 ## Tests
 
-- `test_bot_action_pin_bump_needs_nothing`, `test_bot_workflow_change_beyond_pins_needs_reviews`
-  and `test_person_action_pin_bump_needs_reviews`.
+- `test_bot_action_pin_bump_needs_nothing`, `test_bot_workflow_change_beyond_pins_needs_reviews`,
+  `test_person_action_pin_bump_needs_reviews`, `test_bot_added_or_removed_step_needs_reviews`
+  and `test_bot_pin_bumps_that_are_not_plain_sha_moves_need_reviews` (tag ref, other action,
+  reusable workflow swap).
 
 ## Done criteria
 
 - `test` and `piv/validate` are green on the pull request. Proof: `gh pr checks <number>`.
-- After the merge, a Dependabot actions bump on a 1.2 repository passes `piv/validate` once it
-  has the 1.2 files. Proof: `gh pr checks <n> -R <repo>`.
+- The rule accepts a real Dependabot actions bump: a sample of nine SHA bumps from a fleet
+  repository qualifies. Proof: the rule run over that diff, recorded in the progress log.
 
 ## Progress log
 
 - 2026-12-28: written after a fleet migration design review.
+- 2026-12-28: design review said CHANGES: the first rule accepted any action and any ref. It now
+  accepts only one-for-one moves to full SHAs. A sample Dependabot diff of nine bumps qualifies.

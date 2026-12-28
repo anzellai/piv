@@ -92,17 +92,33 @@ def is_upgrade(git: Git, base: str, head: str, changed: list[str], root: str) ->
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-USES = re.compile(r"^[-+]\s*(-\s+)?uses:\s+[\w./-]+@[\w.-]+(\s+#.*)?$")
+USES = re.compile(r"^([-+])(\s*)(-\s+)?uses:\s+(?P<target>[\w.-]+/[\w./-]+)@(?P<ref>[\w.-]+)(\s+#.*)?$")
+SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
 def _only_action_pins(git: Git, base: str, head: str, path: str) -> bool:
-    """True when a workflow change only moves `uses:` pins, as Dependabot's actions bumps do."""
+    """True when a workflow change only moves existing `uses:` pins to other full commit SHAs, as
+    Dependabot's actions updates do. A new or removed step, a different action, a tag or branch
+    ref, or any other edit keeps the high-risk rule."""
     if not (path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml"))):
         return False
     out = git.out("diff", "--no-renames", "--no-ext-diff", "--no-textconv", "-U0", f"{base}...{head}", "--", path)
-    changed = [line for line in out.splitlines()
-               if line[:1] in "+-" and not line.startswith(("+++", "---"))]
-    return bool(changed) and all(USES.match(line) for line in changed)
+    removed: list[str] = []
+    added: list[str] = []
+    for line in out.splitlines():
+        if line.startswith(("+++", "---")) or line[:1] not in "+-":
+            continue
+        m = USES.match(line)
+        if not m or m.group("target").startswith("./"):
+            return False
+        if m.group(1) == "+":
+            if not SHA.match(m.group("ref")):
+                return False
+            added.append(m.group("target"))
+        else:
+            removed.append(m.group("target"))
+    # Each new pin replaces an old pin of the same action, one for one.
+    return bool(added) and sorted(added) == sorted(removed)
 
 
 def floor(git: Git, base: str, head: str, s: config_mod.Settings, commits: list[dict]) -> tuple[int, list[str]]:
