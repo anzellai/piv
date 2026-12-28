@@ -98,11 +98,12 @@ def get(name: str) -> str:
     # A runner's network drops now and then. Retry the download, never a checksum mismatch.
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(f"{mirror}/{url}", timeout=120) as resp:
+            with urllib.request.urlopen(f"{mirror}/{url}", timeout=60) as resp:
                 data = resp.read()
             break
         except (urllib.error.URLError, OSError) as e:
-            if attempt == 3:
+            # A 4xx answer will not change on a retry.
+            if attempt == 3 or (isinstance(e, urllib.error.HTTPError) and e.code < 500):
                 raise PivError(f"{name} {version}: download failed: {e}") from e
             time.sleep(2 ** attempt * 3)
     got = hashlib.sha256(data).hexdigest()

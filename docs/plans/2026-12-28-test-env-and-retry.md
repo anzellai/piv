@@ -44,3 +44,7 @@ there, and make scanner downloads survive a dropped connection, before the fleet
 ## Progress log
 
 - 2026-12-28: written after e345af9 turned `main` red.
+- 2026-12-28: design review said APPROVE. It corrected the offline risk: each attempt can wait
+  for its timeout. The timeout is now 60 seconds, so the worst case is about 4 minutes 21
+  seconds. A 4xx answer is not retried. The variable cleanup moved to `tests/__init__.py`, so
+  every test module gets it.
