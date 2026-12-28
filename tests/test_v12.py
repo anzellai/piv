@@ -528,7 +528,7 @@ class TestCommands(Base):
 def _scanners_ready() -> bool:
     from piv import tools
     try:
-        for name in ("betterleaks", "osv-scanner", "opengrep", "zizmor", "actionlint", "hadolint"):
+        for name in ("betterleaks", "osv-scanner", "opengrep", "zizmor", "actionlint", "hadolint", "syft"):
             tools.get(name)
         return True
     except Exception:
@@ -602,6 +602,40 @@ class TestScanners(Base):
         self.assertEqual(self.blocking(stages.deps(clean, self.r.git, self.r.path, s)), [])
 
 
+    def test_sbom_lists_components_on_the_default_branch(self):
+        lock = ('{"name": "x", "lockfileVersion": 3, "requires": true, "packages": {'
+                '"": {"name": "x", "dependencies": {"left-pad": "1.3.0"}},'
+                '"node_modules/left-pad": {"version": "1.3.0"}}}\n')
+        self.r.write("package-lock.json", lock)
+        head = self.r.commit("deps: add left-pad")
+        branch = Context("local", "branch", head, None, "push", "main")
+        self.assertEqual(stages.sbom(branch, self.r.path), [])
+        self.assertTrue(os.path.isfile(os.path.join(self.r.path, stages.OUT, "sbom.cdx.json")))
+        change = Context("local", "change", head, head, "local", "main")
+        self.assertEqual(stages.sbom(change, self.r.path), [])
+
+    def test_sbom_with_zero_components_warns(self):
+        os.remove(os.path.join(self.r.path, "app.py"))
+        head = self.r.commit("chore: empty")
+        out = stages.sbom(Context("local", "branch", head, None, "push", "main"), self.r.path)
+        self.assertEqual([(f.key, f.blocking) for f in out], [("sbom.empty", False)])
+
+
+    def test_a_crashed_scanner_is_an_error(self):
+        from unittest import mock
+        from piv import tools
+        stub = os.path.join(self.r.tmp, "crash")
+        with open(stub, "w") as fh:
+            fh.write("#!/bin/sh\nexit 3\n")
+        os.chmod(stub, 0o755)
+        ctx, s = self.change({"a.py": "x = 1\n", ".github/workflows/x.yml": "on: push\n",
+                              "Dockerfile": "FROM alpine:3.21\n"})
+        with mock.patch.object(tools, "get", lambda name: stub):
+            for stage in (stages.sast, stages.ci, stages.containers, stages.deps):
+                with self.assertRaises(PivError, msg=stage.__name__):
+                    stage(ctx, self.r.git, self.r.path, s)
+
+
 class TestBuild(unittest.TestCase):
     def test_build_is_reproducible(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -622,6 +656,12 @@ class TestStages(Base):
         ctx = Context("local", "change", "HEAD", "HEAD", "local", "main")
         out = stages.docs(ctx, self.r.git, self.r.path, config.Settings(), ["docs/a.md"])
         self.assertEqual([(f.key, f.blocking) for f in out], [("docs.link", True)])
+
+    def test_good_links_pass(self):
+        self.r.write("docs/b.md", "# b\n")
+        self.r.write("docs/a.md", "[b](b.md) and [r](../README.md#demo)\n")
+        ctx = Context("local", "change", "HEAD", "HEAD", "local", "main")
+        self.assertEqual(stages.docs(ctx, self.r.git, self.r.path, config.Settings(), ["docs/a.md"]), [])
 
     def test_results(self):
         s = config.Settings()

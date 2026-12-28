@@ -41,6 +41,16 @@ def _tool(name: str, findings: list[Finding], stage: str) -> str | None:
         return None
 
 
+def _json(proc, name: str, ok: tuple[int, ...]):
+    """The tool's JSON output. A crash, an unknown exit code or empty output is an error."""
+    if proc.returncode not in ok or not (proc.stdout or "").strip():
+        raise PivError(f"{name} failed (exit {proc.returncode}): {(proc.stderr or '').strip()[-300:]}")
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError as e:
+        raise PivError(f"{name} printed no valid JSON") from e
+
+
 def _new_only(ctx: Context, git: Git, root: str, scan, stage: str) -> list[Finding]:
     """Run `scan(dir) -> {key: Finding}` at head, and at base on a change. Keep what is new."""
     head = scan(root)
@@ -188,13 +198,11 @@ def sast(ctx: Context, git: Git, root: str, s: Settings) -> list[Finding]:
         # Scan a clean copy of the head. Test commands may have changed the working tree.
         with base_tree(git, ctx.head) as work:
             proc = subprocess.run(cmd + ["."], cwd=work, capture_output=True, text=True)
-    try:
-        data = json.loads(proc.stdout or "{}")
-    except json.JSONDecodeError as e:
-        raise PivError(f"opengrep failed: {proc.stderr.strip()[-400:]}") from e
-    errors = [e for e in data.get("errors") or [] if (e.get("level") or "error") == "error"]
-    if errors and not data.get("results"):
-        raise PivError(f"opengrep reported errors: {str(errors[0].get('message', ''))[:300]}")
+    data = _json(proc, "opengrep", ok=(0, 1))
+    for e in data.get("errors") or []:
+        if (e.get("level") or "error") == "error":
+            out.append(Finding("sast", "error", f"opengrep could not scan: {str(e.get('message', ''))[:200]}",
+                               ((e.get("spans") or [{}])[0]).get("file"), blocking=False))
     for r in data.get("results") or []:
         rule = r.get("check_id", "?").split(".")[-1]
         path = r.get("path")
@@ -225,10 +233,8 @@ def ci(ctx: Context, git: Git, root: str, s: Settings) -> list[Finding]:
             proc = subprocess.run([z, "--format", "json", "--no-online-audits", "--min-severity", "high",
                                    "--min-confidence", "medium", ".github/workflows"],
                                   capture_output=True, text=True, cwd=where)
-            try:
-                items = json.loads(proc.stdout or "[]")
-            except json.JSONDecodeError:
-                items = []
+            # zizmor exits 0 when clean and 10 or more when it has findings.
+            items = _json(proc, "zizmor", ok=(0, *range(10, 20)))
             for it in items:
                 loc = next((l for l in it.get("locations") or [] if (l.get("symbolic") or {}).get("kind") == "Primary"),
                            (it.get("locations") or [{}])[0])
@@ -240,10 +246,7 @@ def ci(ctx: Context, git: Git, root: str, s: Settings) -> list[Finding]:
                 res[("zizmor", ident, path)] = Finding("ci", ident, it.get("desc", ""), path, line)
         if a:
             proc = subprocess.run([a, "-format", "{{json .}}"], capture_output=True, text=True, cwd=where)
-            try:
-                items = json.loads(proc.stdout or "[]")
-            except json.JSONDecodeError:
-                items = []
+            items = _json(proc, "actionlint", ok=(0, 1))
             for it in items:
                 path = it.get("filepath", "")
                 kind = it.get("kind", "?")
@@ -272,7 +275,7 @@ def containers(ctx: Context, git: Git, root: str, s: Settings) -> list[Finding]:
             if not os.path.isfile(full):
                 continue
             proc = subprocess.run([exe, "-f", "json", "--no-fail", full], capture_output=True, text=True)
-            for it in json.loads(proc.stdout or "[]"):
+            for it in _json(proc, "hadolint", ok=(0,)):
                 if it.get("level") != "error" or s.excepted(f"containers.{it.get('code')}", p):
                     continue
                 res[(p, it.get("code"), it.get("message"))] = Finding("containers", it.get("code", "?"), it.get("message", ""), p, it.get("line"))
@@ -295,6 +298,11 @@ def sbom(ctx: Context, root: str) -> list[Finding]:
                            "--exclude", f"./{OUT}"], capture_output=True, text=True)
     if proc.returncode != 0:
         out.append(Finding("sbom", "failed", f"syft failed: {proc.stderr.strip()[-300:]}", blocking=False))
+        return out
+    with open(target, encoding="utf-8") as fh:
+        components = json.load(fh).get("components") or []
+    if not components:
+        out.append(Finding("sbom", "empty", f"{OUT}/sbom.cdx.json lists zero components", blocking=False))
     return out
 
 
