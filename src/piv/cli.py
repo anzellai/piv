@@ -298,9 +298,33 @@ def cmd_upgrade_pr(args) -> int:
         return 0
     # One upgrade pull request at a time. Later drift waits until it merges.
     branch = "piv/upgrade"
-    if git("ls-remote", "--exit-code", "--heads", "origin", branch, check=False).returncode == 0:
-        print(f"piv: {branch} is still open")
+    listed = _gh("pr", "list", "--head", branch, "--state", "all", "--limit", "50", "--json",
+                 "number,state,headRefOid,isCrossRepository", check=False)
+    try:
+        prs = [p for p in json.loads(listed.stdout) if not p.get("isCrossRepository")]
+    except (json.JSONDecodeError, TypeError, AttributeError):
+        prs = None
+    if listed.returncode != 0 or prs is None:
+        # Never act on a failed lookup. Try again next time.
+        print(f"piv: could not list the {branch} pull requests, so nothing changes this run")
         return 0
+    if any(p.get("state") == "OPEN" for p in prs):
+        print(f"piv: the {branch} pull request is still open")
+        return 0
+    ref = f"refs/heads/{branch}"
+    remote = git("ls-remote", "origin", ref, check=False)
+    if remote.returncode != 0:
+        print(f"piv: could not read {ref}, so nothing changes this run")
+        return 0
+    tip = next((line.split("\t")[0] for line in remote.stdout.splitlines() if line.endswith("\t" + ref)), "")
+    if tip:
+        # Delete a leftover branch only when it is exactly the head of a merged upgrade pull
+        # request. Any other branch of that name may be someone's work, so wait.
+        if not any(p.get("state") == "MERGED" and p.get("headRefOid") == tip for p in prs):
+            print(f"::warning title=piv upgrade::{branch} exists without a merged upgrade pull request; remove it by hand")
+            return 0
+        # The lease fails the delete when someone pushed to the branch after it was read.
+        git("push", "-q", f"--force-with-lease={ref}:{tip}", "origin", "--delete", branch)
     git("switch", "-q", "-c", branch)
     adopt_mod.apply(root, writes)
     git("add", "-A", "--", *writes.keys())

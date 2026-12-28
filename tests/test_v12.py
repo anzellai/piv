@@ -527,7 +527,7 @@ class TestCommands(Base):
                     inner.calls.append((args, input))
                     return subprocess.CompletedProcess(args, 0, json.dumps(runs), "")
                 return super().__call__(*args, input=input, check=check)
-        gh = Held([("rules/branches", "[\"piv/validate\"]")])
+        gh = Held([("pr list", "[]"), ("rules/branches", "[\"piv/validate\"]")])
         with mock.patch.object(cli, "_gh", gh), mock.patch.object(cli.time, "sleep", lambda s: None), \
                 mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
             self.assertEqual(cli.cmd_upgrade_pr(self.args()), 0)
@@ -540,7 +540,7 @@ class TestCommands(Base):
         from unittest import mock
         from piv import cli
         self.drift()
-        gh = FakeGh([("rules/branches", "[\"piv/validate\",\"test\"]")])
+        gh = FakeGh([("pr list", "[]"), ("rules/branches", "[\"piv/validate\",\"test\"]")])
         with mock.patch.object(cli, "_gh", gh), mock.patch.object(cli.time, "sleep", lambda s: None), \
                 mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
             self.assertEqual(cli.cmd_upgrade_pr(self.args()), 0)
@@ -554,11 +554,113 @@ class TestCommands(Base):
         self.assertTrue(review.is_upgrade(self.r.git, base, head,
                                           [p for _s, p in self.r.git.changed(base, head)], self.r.path))
 
+    def remote_tip(self):
+        out = sh(self.r.path, "git", "ls-remote", "origin", "refs/heads/piv/upgrade")
+        return out.split("\t")[0] if out else ""
+
+    def run_upgrade(self, prs, code=0, out=None, git_cls=None):
+        import json
+        from unittest import mock
+        from piv import cli
+
+        class Gh(FakeGh):
+            def __call__(inner, *args, input=None, check=True):
+                if args[:2] == ("pr", "list"):
+                    inner.calls.append((args, input))
+                    text = out if out is not None else (json.dumps(prs) if code == 0 else "")
+                    return subprocess.CompletedProcess(args, code, text, "")
+                return super().__call__(*args, input=input, check=check)
+        gh = Gh([("rules/branches", "[]")])
+        with mock.patch.object(cli, "_gh", gh), mock.patch.object(cli.time, "sleep", lambda s: None), \
+                mock.patch.object(cli, "Git", git_cls or cli.Git), \
+                mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
+            try:
+                cli.cmd_upgrade_pr(self.args())
+            except PivError:
+                pass
+        return any(a[:2] == ("pr", "create") for a, _ in gh.calls)
+
+    def test_upgrade_pr_replaces_a_merged_leftover_branch(self):
+        self.drift()
+        sh(self.r.path, "git", "push", "-q", "origin", "HEAD~1:refs/heads/piv/upgrade")
+        old = self.remote_tip()
+        prs = [{"number": 2, "state": "MERGED", "headRefOid": old, "isCrossRepository": False}]
+        self.assertTrue(self.run_upgrade(prs))
+        self.assertNotEqual(self.remote_tip(), old)
+
+    def test_upgrade_pr_keeps_a_branch_that_is_not_a_merged_upgrade(self):
+        self.drift()
+        sh(self.r.path, "git", "push", "-q", "origin", "HEAD~1:refs/heads/piv/upgrade")
+        old = self.remote_tip()
+        prs = [{"number": 2, "state": "CLOSED", "headRefOid": old, "isCrossRepository": False}]
+        self.assertFalse(self.run_upgrade(prs))
+        self.assertEqual(self.remote_tip(), old)
+
+    def test_upgrade_pr_waits_for_an_open_one_and_ignores_forks(self):
+        self.drift()
+        self.assertFalse(self.run_upgrade([{"number": 3, "state": "OPEN", "headRefOid": "x", "isCrossRepository": False}]))
+        self.assertTrue(self.run_upgrade([{"number": 4, "state": "OPEN", "headRefOid": "x", "isCrossRepository": True}]))
+
+    def test_upgrade_pr_reads_the_exact_branch(self):
+        self.drift()
+        sh(self.r.path, "git", "push", "-q", "origin", "HEAD:refs/heads/x/piv/upgrade")
+        sh(self.r.path, "git", "push", "-q", "origin", "HEAD~1:refs/heads/piv/upgrade")
+        old = self.remote_tip()
+        other = sh(self.r.path, "git", "rev-parse", "HEAD")
+        prs = [{"number": 2, "state": "MERGED", "headRefOid": other, "isCrossRepository": False}]
+        # The merged head matches x/piv/upgrade, not piv/upgrade, so piv/upgrade stays.
+        self.assertFalse(self.run_upgrade(prs))
+        self.assertEqual(self.remote_tip(), old)
+
+    def test_upgrade_pr_does_nothing_when_the_lookup_fails(self):
+        self.drift()
+        sh(self.r.path, "git", "push", "-q", "origin", "HEAD~1:refs/heads/piv/upgrade")
+        old = self.remote_tip()
+        # A failed call that still prints valid JSON must not count as "no pull requests".
+        self.assertFalse(self.run_upgrade([], code=1, out="[]"))
+        self.assertEqual(self.remote_tip(), old)
+        self.assertFalse(self.run_upgrade([], code=0, out="not json"))
+        self.assertEqual(self.remote_tip(), old)
+
+    def test_upgrade_pr_opens_nothing_after_a_failed_lookup(self):
+        # With no branch at all, only the failed-lookup rule stops a new pull request.
+        self.drift()
+        self.assertFalse(self.run_upgrade([], code=1, out="[]"))
+        self.assertTrue(self.run_upgrade([], code=0, out="[]"))
+
+    def test_upgrade_pr_lease_keeps_a_branch_pushed_meanwhile(self):
+        from piv import cli
+        self.drift()
+        sh(self.r.path, "git", "push", "-q", "origin", "HEAD~1:refs/heads/piv/upgrade")
+        old = self.remote_tip()
+        repo = self.r
+
+        class Racing(cli.Git):
+            def __call__(inner, *args, **kw):
+                if args[:1] == ("push",) and "--delete" in args:
+                    # Someone pushes to the branch after the job read its tip.
+                    sh(repo.path, "git", "push", "-q", "origin", "HEAD:refs/heads/piv/upgrade", "--force")
+                return super().__call__(*args, **kw)
+        prs = [{"number": 2, "state": "MERGED", "headRefOid": old, "isCrossRepository": False}]
+        self.assertFalse(self.run_upgrade(prs, git_cls=Racing))
+        self.assertEqual(self.remote_tip(), sh(self.r.path, "git", "rev-parse", "HEAD"))
+
+    def test_upgrade_pr_waits_when_the_branch_cannot_be_read(self):
+        from piv import cli
+
+        class NoRemote(cli.Git):
+            def __call__(inner, *args, **kw):
+                if args[:1] == ("ls-remote",):
+                    return subprocess.CompletedProcess(args, 128, "", "fatal")
+                return super().__call__(*args, **kw)
+        self.drift()
+        self.assertFalse(self.run_upgrade([], git_cls=NoRemote))
+
     def test_upgrade_pr_waits_where_nothing_is_required(self):
         from unittest import mock
         from piv import cli
         self.drift()
-        gh = FakeGh([("rules/branches", "[]")])
+        gh = FakeGh([("pr list", "[]"), ("rules/branches", "[]")])
         with mock.patch.object(cli, "_gh", gh), mock.patch.object(cli.time, "sleep", lambda s: None), \
                 mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}):
             cli.cmd_upgrade_pr(self.args())
