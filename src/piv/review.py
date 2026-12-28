@@ -92,6 +92,63 @@ def is_upgrade(git: Git, base: str, head: str, changed: list[str], root: str) ->
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+USES = re.compile(r"^([-+])(\s*)(-\s+)?uses:\s+(?P<target>[\w.-]+/[\w./-]+)@(?P<ref>[\w.-]+)(\s+#.*)?$")
+SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _only_action_pins(git: Git, base: str, head: str, path: str) -> bool:
+    """True when a workflow change only moves existing `uses:` pins to other full commit SHAs, as
+    Dependabot's actions updates do. A new or removed step, a different action, a tag or branch
+    ref, or any other edit keeps the high-risk rule."""
+    if not (path.startswith(".github/workflows/") and path.endswith((".yml", ".yaml"))):
+        return False
+    out = git.out("diff", "--no-renames", "--no-ext-diff", "--no-textconv", "-U0", f"{base}...{head}", "--", path)
+    hunks: list[tuple[list, list]] = []
+    for line in out.splitlines():
+        if line.startswith("@@"):
+            hunks.append(([], []))
+            continue
+        # File headers come before the first hunk. Inside a hunk every +/- line counts.
+        if not hunks or line[:1] not in "+-":
+            continue
+        m = USES.match(line)
+        if not m or m.group("target").startswith("./"):
+            return False
+        hunks[-1][0 if m.group(1) == "-" else 1].append(m)
+    if not hunks:
+        return False
+    # Pair each removed line with the added line in the same place: the same indentation and
+    # the same action. A swap between steps, or a new or removed step, fails.
+    for removed, added in hunks:
+        if len(removed) != len(added):
+            return False
+        for old, new in zip(removed, added):
+            if (old.group(2), old.group(3), old.group("target")) != (new.group(2), new.group(3), new.group("target")):
+                return False
+            if not SHA.match(new.group("ref")):
+                return False
+    return True
+
+
+def _bot_pull_request() -> bool | None:
+    """On GitHub, whether the pull request was opened by a known bot, as GitHub records it.
+    None off GitHub, where only the git author is known."""
+    import json as _json
+    import os as _os
+    path = _os.environ.get("GITHUB_EVENT_PATH")
+    if not _os.environ.get("GITHUB_ACTIONS") or not path or not _os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as fh:
+        pr = (_json.load(fh) or {}).get("pull_request")
+    if not pr:
+        return False
+    # The bot must have opened the pull request and made the push that started this run. A
+    # person's push onto a bot's branch falls back to the normal rules.
+    with open(path, encoding="utf-8") as fh:
+        sender = ((_json.load(fh) or {}).get("sender") or {}).get("login")
+    return (pr.get("user") or {}).get("login") in BOTS and sender in BOTS
+
+
 def floor(git: Git, base: str, head: str, s: config_mod.Settings, commits: list[dict]) -> tuple[int, list[str]]:
     """The level the diff itself needs, and why."""
     changes = git.changed(base, head)
@@ -99,8 +156,9 @@ def floor(git: Git, base: str, head: str, s: config_mod.Settings, commits: list[
     why: list[str] = []
     level = 0
     non_docs = [p for p in paths if not match(p, DOC_PATHS) or match(p, NOT_DOCS)]
-    bot = commits and all(c["author"] in BOTS for c in commits)
-    if bot and paths and all(match(p, LOCKS) for p in paths):
+    opened_by_bot = _bot_pull_request()
+    bot = commits and all(c["author"] in BOTS for c in commits) and opened_by_bot is not False
+    if bot and paths and all(match(p, LOCKS) or _only_action_pins(git, base, head, p) for p in paths):
         return 0, ["dependency update from a bot"]
     if non_docs:
         level = 1

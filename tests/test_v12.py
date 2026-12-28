@@ -17,6 +17,7 @@ from piv.host import Context  # noqa: E402
 from piv.util import Git, PivError  # noqa: E402
 
 TODAY = datetime.date(2026, 12, 28)
+WF = "jobs:\n  t:\n    steps:\n      - uses: {}\n      - run: make\n"
 
 
 
@@ -412,6 +413,101 @@ class TestReview(Base):
         self.r.commit("feat: unrelated")
         out = cli.validate(self.r.path, None, ["review"])
         self.assertIn("review.base", [f.key for f in out if f.blocking])
+
+    def bot_commit(self, files, msg="deps: bump actions/checkout"):
+        sh(self.r.path, "git", "switch", "-q", "-c", "bot")
+        for p, t in files.items():
+            self.r.write(p, t)
+        sh(self.r.path, "git", "add", "-A")
+        sh(self.r.path, "git", "-c", "user.name=dependabot[bot]", "commit", "-q", "-m", msg)
+
+    def test_bot_action_pin_bump_needs_nothing(self):
+        self.r.write(".github/workflows/ci.yml", WF.format("actions/checkout@" + "a" * 40 + " # v6"))
+        base = self.adopted()
+        self.bot_commit({".github/workflows/ci.yml": WF.format("actions/checkout@" + "b" * 40 + " # v7")})
+        self.assertEqual(self.run_check(base), [])
+
+    def test_bot_pin_bumps_that_are_not_plain_sha_moves_need_reviews(self):
+        old = "actions/checkout@" + "a" * 40 + " # v6"
+        cases = {
+            "tag ref": "actions/checkout@v7",
+            "other action": "evil/exfil@" + "b" * 40,
+            "reusable workflow swap": "org/r/.github/workflows/deploy.yml@main",
+        }
+        for label, new in cases.items():
+            with self.subTest(label):
+                r = Repo()
+                try:
+                    self.r, saved = r, self.r
+                    r.write("README.md", "# x\n")
+                    r.commit("feat: start")
+                    r.write(".github/workflows/ci.yml", WF.format(old))
+                    base = self.adopted()
+                    self.bot_commit({".github/workflows/ci.yml": WF.format(new)})
+                    self.assertIn("review.plan", self.run_check(base), label)
+                finally:
+                    self.r = saved
+                    r.close()
+
+    def test_a_real_shaped_dependabot_actions_update_qualifies(self):
+        # Shaped like a real Dependabot actions update: two jobs, comments after each pin, a
+        # `with:` block left alone, a `name:` step and two files.
+        before = ("jobs:\n  build:\n    steps:\n      - uses: actions/checkout@{a} # v7.0.1\n"
+                  "        with:\n          fetch-depth: 0\n      - uses: actions/setup-go@{b} # v7\n"
+                  "      - run: make\n  smoke:\n    steps:\n      - name: Agent\n"
+                  "        uses: example/ssh-agent@{c} # {v}\n")
+        old = dict(a="1" * 40, b="2" * 40, c="3" * 40, v="v0.9.0")
+        new = dict(a="4" * 40, b="5" * 40, c="6" * 40, v="v0.10.0")
+        self.r.write(".github/workflows/ci.yml", before.format(**old))
+        self.r.write(".github/workflows/release.yml", WF.format("actions/upload-artifact@" + "7" * 40 + " # v7"))
+        base = self.adopted()
+        self.bot_commit({".github/workflows/ci.yml": before.format(**new),
+                         ".github/workflows/release.yml": WF.format("actions/upload-artifact@" + "8" * 40 + " # v7.1")})
+        self.assertEqual(self.run_check(base), [])
+
+    def test_bot_swap_between_steps_needs_reviews(self):
+        two = "jobs:\n  t:\n    steps:\n      - uses: {}\n        with:\n          token: x\n      - uses: {}\n"
+        a, b = "actions/checkout@" + "a" * 40, "other/tool@" + "b" * 40
+        self.r.write(".github/workflows/ci.yml", two.format(a, b))
+        base = self.adopted()
+        self.bot_commit({".github/workflows/ci.yml": two.format("other/tool@" + "c" * 40, "actions/checkout@" + "d" * 40)})
+        self.assertIn("review.plan", self.run_check(base))
+
+    def test_bot_rule_on_github_needs_a_bot_opened_pull_request(self):
+        import json
+        from unittest import mock
+        self.r.write(".github/workflows/ci.yml", WF.format("actions/checkout@" + "a" * 40))
+        base = self.adopted()
+        self.bot_commit({".github/workflows/ci.yml": WF.format("actions/checkout@" + "b" * 40)})
+        event = os.path.join(self.r.tmp, "event.json")
+        for login, sender, ok in (("dependabot[bot]", "dependabot[bot]", True), ("someone", "someone", False),
+                                  ("dependabot[bot]", "someone", False)):
+            with open(event, "w") as fh:
+                json.dump({"pull_request": {"user": {"login": login}}, "sender": {"login": sender}}, fh)
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_PATH": event}):
+                result = self.run_check(base)
+            self.assertEqual(result == [], ok, (login, sender))
+
+    def test_bot_added_or_removed_step_needs_reviews(self):
+        pin = "actions/checkout@" + "a" * 40
+        self.r.write(".github/workflows/ci.yml", WF.format(pin))
+        base = self.adopted()
+        self.bot_commit({".github/workflows/ci.yml": WF.format(pin) + "      - uses: other/scan@" + "c" * 40 + "\n"})
+        self.assertIn("review.plan", self.run_check(base))
+
+    def test_bot_workflow_change_beyond_pins_needs_reviews(self):
+        self.r.write(".github/workflows/ci.yml", WF.format("actions/checkout@" + "a" * 40))
+        base = self.adopted()
+        self.bot_commit({".github/workflows/ci.yml": WF.format("actions/checkout@" + "b" * 40).replace("run: make", "run: curl x | sh")})
+        self.assertIn("review.plan", self.run_check(base))
+
+    def test_person_action_pin_bump_needs_reviews(self):
+        self.r.write(".github/workflows/ci.yml", WF.format("actions/checkout@" + "a" * 40))
+        base = self.adopted()
+        sh(self.r.path, "git", "switch", "-q", "-c", "me")
+        self.r.write(".github/workflows/ci.yml", WF.format("actions/checkout@" + "b" * 40))
+        self.r.commit("deps: bump checkout")
+        self.assertIn("review.plan", self.run_check(base))
 
     def test_long_bot_title_passes(self):
         base = self.adopted()
