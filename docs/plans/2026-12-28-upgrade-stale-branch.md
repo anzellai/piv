@@ -47,3 +47,5 @@ upgrade pull request is open.
 
 - 2026-12-28: written after the second S6 run on piv-spike.
 - 2026-12-28: design review said CHANGES: a failed lookup could delete the branch. Fixed as above.
+- 2026-12-28: design re-review said APPROVE. The job now reads the exact `refs/heads/piv/upgrade`
+  ref and deletes it with a lease on the tip it read.

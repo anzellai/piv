@@ -311,14 +311,17 @@ def cmd_upgrade_pr(args) -> int:
     if any(p.get("state") == "OPEN" for p in prs):
         print(f"piv: the {branch} pull request is still open")
         return 0
-    tip = git("ls-remote", "--heads", "origin", branch, check=False).stdout.split("\t")[0].strip()
+    ref = f"refs/heads/{branch}"
+    tip = next((line.split("\t")[0] for line in git("ls-remote", "origin", ref, check=False).stdout.splitlines()
+                if line.endswith("\t" + ref)), "")
     if tip:
         # Delete a leftover branch only when it is exactly the head of a merged upgrade pull
         # request. Any other branch of that name may be someone's work, so wait.
         if not any(p.get("state") == "MERGED" and p.get("headRefOid") == tip for p in prs):
             print(f"::warning title=piv upgrade::{branch} exists without a merged upgrade pull request; remove it by hand")
             return 0
-        git("push", "-q", "origin", "--delete", branch)
+        # The lease fails the delete when someone pushed to the branch after it was read.
+        git("push", "-q", f"--force-with-lease={ref}:{tip}", "origin", "--delete", branch)
     git("switch", "-q", "-c", branch)
     adopt_mod.apply(root, writes)
     git("add", "-A", "--", *writes.keys())

@@ -555,7 +555,7 @@ class TestCommands(Base):
                                           [p for _s, p in self.r.git.changed(base, head)], self.r.path))
 
     def remote_tip(self):
-        out = sh(self.r.path, "git", "ls-remote", "--heads", "origin", "piv/upgrade")
+        out = sh(self.r.path, "git", "ls-remote", "origin", "refs/heads/piv/upgrade")
         return out.split("\t")[0] if out else ""
 
     def run_upgrade(self, prs, code=0):
@@ -595,6 +595,17 @@ class TestCommands(Base):
         self.drift()
         self.assertFalse(self.run_upgrade([{"number": 3, "state": "OPEN", "headRefOid": "x", "isCrossRepository": False}]))
         self.assertTrue(self.run_upgrade([{"number": 4, "state": "OPEN", "headRefOid": "x", "isCrossRepository": True}]))
+
+    def test_upgrade_pr_reads_the_exact_branch(self):
+        self.drift()
+        sh(self.r.path, "git", "push", "-q", "origin", "HEAD:refs/heads/x/piv/upgrade")
+        sh(self.r.path, "git", "push", "-q", "origin", "HEAD~1:refs/heads/piv/upgrade")
+        old = self.remote_tip()
+        other = sh(self.r.path, "git", "rev-parse", "HEAD")
+        prs = [{"number": 2, "state": "MERGED", "headRefOid": other, "isCrossRepository": False}]
+        # The merged head matches x/piv/upgrade, not piv/upgrade, so piv/upgrade stays.
+        self.assertFalse(self.run_upgrade(prs))
+        self.assertEqual(self.remote_tip(), old)
 
     def test_upgrade_pr_does_nothing_when_the_lookup_fails(self):
         self.drift()
