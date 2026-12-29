@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
-from . import tools
+from . import review, tools
 from .config import Settings
 from .host import Context
 from .review import match
@@ -118,6 +118,7 @@ def docs(ctx: Context, git: Git, root: str, s: Settings, changed: list[str]) -> 
     for path in files:
         if not path.endswith(".md") or not os.path.isfile(os.path.join(root, path)):
             continue
+        site = review.match(path, s.site)
         with open(os.path.join(root, path), encoding="utf-8", errors="replace") as fh:
             text = fh.read()
         in_code = False
@@ -130,7 +131,7 @@ def docs(ctx: Context, git: Git, root: str, s: Settings, changed: list[str]) -> 
                 if re.match(r"^[a-z][a-z0-9+.-]*:", target) or target.startswith("#"):
                     continue
                 rel = target.split("#", 1)[0]
-                if not rel:
+                if not rel or (site and rel.startswith("/")):
                     continue
                 full = os.path.normpath(os.path.join(root, os.path.dirname(path), rel)) if not rel.startswith("/") \
                     else os.path.join(root, rel.lstrip("/"))

@@ -91,6 +91,18 @@ class TestAdopt(Base):
         writes, _s, _n = adopt.plan(self.r.path, TODAY)
         self.assertEqual(writes, {})
 
+    def test_adopt_keeps_site(self):
+        self.r.adopt()
+        before = Path(self.r.path, "piv.toml").read_text()
+        self.assertNotIn("site", before)
+        self.assertNotIn("piv.toml", adopt.plan(self.r.path, TODAY)[0])
+        Path(self.r.path, "piv.toml").write_text(before.replace("high_risk = []", 'high_risk = []\nsite = ["content/*"]'))
+        self.r.adopt()
+        writes, s, _n = adopt.plan(self.r.path, TODAY)
+        self.assertEqual(writes, {})
+        self.assertEqual(s.site, ["content/*"])
+        self.assertEqual(config.parse(Path(self.r.path, "piv.toml").read_text()).site, ["content/*"])
+
     def test_from_11_gives_the_same_files_as_fresh(self):
         fresh = Repo()
         try:
@@ -265,6 +277,15 @@ class TestConfig(unittest.TestCase):
                             checks=["test (ubuntu-latest)"], workflows=["ci.yml"], high_risk=["deploy/*"],
                             exceptions=[config.Exception_("results.behaviour", "later", TODAY)])
         self.assertEqual(config.parse(config.dump(s)), s)
+
+    def test_site_setting_round_trips(self):
+        s = config.Settings(site=["content/*"])
+        self.assertEqual(config.parse(config.dump(s)), s)
+        self.assertIn('site = ["content/*"]', config.dump(s))
+        self.assertNotIn("site", config.dump(config.Settings()))
+        for bad in ['"content/*"', '[1]']:
+            with self.subTest(bad=bad), self.assertRaisesRegex(PivError, "paths.site"):
+                config.parse('[paths]\nsite = ' + bad + '\n')
 
     def test_typo_is_an_error(self):
         with self.assertRaises(PivError):
@@ -1179,6 +1200,20 @@ class TestStages(Base):
                      "`a``b` [x](missing.md)"]:
             with self.subTest(line=line):
                 self.assertEqual(self._links(line), ["docs.link"])
+
+    def _site(self, path, text, site=("content/*",)):
+        self.r.write(path, text)
+        ctx = Context("local", "change", "HEAD", "HEAD", "local", "main")
+        return [f.key for f in stages.docs(ctx, self.r.git, self.r.path, config.Settings(site=list(site)), [path])]
+
+    def test_site_root_links_are_skipped(self):
+        for path in ["content/faq.md", "content/sub/faq.md"]:
+            with self.subTest(path=path):
+                self.assertEqual(self._site(path, "[p](/privacy) and [q](/privacy#x)\n"), [])
+                self.assertEqual(self._site(path, "[p](/privacy) and [g](missing.md)\n"), ["docs.link"])
+
+    def test_root_links_outside_site_are_checked(self):
+        self.assertEqual(self._site("docs/a.md", "[p](/privacy)\n"), ["docs.link"])
 
     def test_results(self):
         s = config.Settings()
