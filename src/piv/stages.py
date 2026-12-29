@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
-from . import review, tools
+from . import tools
 from .config import Settings
 from .host import Context
 from .review import match
@@ -118,7 +118,7 @@ def docs(ctx: Context, git: Git, root: str, s: Settings, changed: list[str]) -> 
     for path in files:
         if not path.endswith(".md") or not os.path.isfile(os.path.join(root, path)):
             continue
-        site = review.match(path, s.site)
+        site = match(path, s.site)
         with open(os.path.join(root, path), encoding="utf-8", errors="replace") as fh:
             text = fh.read()
         in_code = False
