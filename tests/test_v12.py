@@ -1215,6 +1215,32 @@ class TestStages(Base):
     def test_root_links_outside_site_are_checked(self):
         self.assertEqual(self._site("docs/a.md", "[p](/privacy)\n"), ["docs.link"])
 
+    def test_fences_follow_commonmark(self):
+        link = "[a](missing.md)"
+        cases = [
+            (["```x``` " + link], [1]),
+            (["```", link, "```"], []),
+            (["~~~", link, "~~~"], []),
+            (["````", "```", link, "````"], []),
+            (["```", "~~~", link, "```"], []),
+            (["```", "``` x", link, "```"], []),
+            (["```", "x", "```", link], [4]),
+            (["```", link], []),
+            (["```python", link, "```"], []),
+            (["- x", "  ```", "  " + link, "  ```"], []),
+            (["```", "x", "````", link], [4]),
+            (["~~~ `x`", link, "~~~"], []),
+            (["```x``` text", "```", link, "```"], []),
+            (["\t```", "x", "```\t", link], [4]),
+            (["~~~", "x", "~~~", link], [4]),
+        ]
+        ctx = Context("local", "change", "HEAD", "HEAD", "local", "main")
+        for lines, want in cases:
+            with self.subTest(lines=lines):
+                self.r.write("docs/f.md", "\n".join(lines) + "\n")
+                out = stages.docs(ctx, self.r.git, self.r.path, config.Settings(), ["docs/f.md"])
+                self.assertEqual([f.line for f in out], want)
+
     def test_results(self):
         s = config.Settings()
         out = stages.results(self.r.path, s, {"logic": 1, "behaviour": None})

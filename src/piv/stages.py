@@ -112,6 +112,23 @@ def strip_code_spans(line: str) -> str:
     return "".join(out)
 
 
+FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
+
+
+def fence(line: str) -> tuple[str, int] | None:
+    """The character and run length of a line that opens a code fence, or None."""
+    m = FENCE.match(line)
+    if not m or (m.group(1)[0] == "`" and "`" in m.group(2)):
+        return None
+    return m.group(1)[0], len(m.group(1))
+
+
+def closes(line: str, opened: tuple[str, int]) -> bool:
+    m = FENCE.match(line)
+    return bool(m) and m.group(1)[0] == opened[0] and len(m.group(1)) >= opened[1] \
+        and not m.group(2).strip(" \t")
+
+
 def docs(ctx: Context, git: Git, root: str, s: Settings, changed: list[str]) -> list[Finding]:
     out = []
     files = changed if ctx.mode == "change" else [p for p in git.ls("HEAD")]
@@ -121,11 +138,14 @@ def docs(ctx: Context, git: Git, root: str, s: Settings, changed: list[str]) -> 
         site = match(path, s.site)
         with open(os.path.join(root, path), encoding="utf-8", errors="replace") as fh:
             text = fh.read()
-        in_code = False
+        opened = None
         for n, line in enumerate(text.splitlines(), 1):
-            if line.lstrip().startswith("```"):
-                in_code = not in_code
-            if in_code:
+            if opened:
+                if closes(line, opened):
+                    opened = None
+                continue
+            opened = fence(line)
+            if opened:
                 continue
             for target in LINK.findall(strip_code_spans(line)):
                 if re.match(r"^[a-z][a-z0-9+.-]*:", target) or target.startswith("#"):
