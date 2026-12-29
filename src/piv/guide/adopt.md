@@ -8,6 +8,9 @@ From any start, new, existing or on an older PIV:
 Then:
 1. Fill `[test] logic` and `[test] behaviour` in `piv.toml`, and `[ci] setup` for the toolchain.
 2. Run `python3 -I piv.pyz adopt` again to render the shim.
+   If some Markdown files are web site source, list them in `[paths] site`. In those files the
+   link check skips links that start with `/`. `content/*` covers every file below `content/`,
+   and a bare name such as `README.md` covers every file with that name.
 3. Remove CI workflows that only ran the same tests. Keep release and deploy workflows.
 4. Commit as `ci: adopt PIV <contract>` with a plan and both reviews.
 5. After it merges, the owner runs `python3 -I piv.pyz protect` once to require `piv/validate`.

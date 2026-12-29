@@ -50,6 +50,8 @@ class Settings:
     timeout: int = 30
     services: list[Service] = dataclasses.field(default_factory=list)
     high_risk: list[str] = dataclasses.field(default_factory=list)
+    # Markdown files that are web site source. Their links that start with "/" are site routes.
+    site: list[str] = dataclasses.field(default_factory=list)
     title_max: int = 100
     no_attribution: bool = False
     dast_url: str = ""
@@ -71,7 +73,7 @@ TOP = {"contract", "host", "branch", "stack", "test", "ci", "paths", "commits", 
 SECTIONS = {
     "test": {"logic", "behaviour", "behaviour_dir", "checks", "workflows"},
     "ci": {"setup", "env", "timeout", "services"},
-    "paths": {"high_risk"},
+    "paths": {"high_risk", "site"},
     "commits": {"title_max", "no_attribution"},
     "dast": {"url"},
     "kit": {"self"},
@@ -167,6 +169,7 @@ def parse(text: bytes | str | None) -> Settings:
             raise PivError(f"piv.toml: ci.services.{name}.ports must be a list of port numbers")
         s.services.append(Service(name, image, _env(svc.get("env", {}), f"ci.services.{name}.env"), ports))
     s.high_risk = _list(data.get("paths", {}).get("high_risk", []), "paths.high_risk")
+    s.site = _list(data.get("paths", {}).get("site", []), "paths.site")
     cm = data.get("commits", {})
     title_max = cm.get("title_max", 100)
     if not isinstance(title_max, int) or isinstance(title_max, bool) or not 50 <= title_max <= 200:
@@ -236,8 +239,11 @@ def dump(s: Settings) -> str:
         if svc.ports:
             lines.append("ports = [" + ", ".join(str(p) for p in svc.ports) + "]")
     lines += ["", "[paths]", "# More paths that need a plan and both reviews.",
-              "high_risk = [" + ", ".join(_q(x) for x in s.high_risk) + "]",
-              "", "[commits]", f"title_max = {s.title_max}",
+              "high_risk = [" + ", ".join(_q(x) for x in s.high_risk) + "]"]
+    if s.site:
+        lines += ["# Markdown site source. Links that start with / there are app routes, not files.",
+                  "site = [" + ", ".join(_q(x) for x in s.site) + "]"]
+    lines += ["", "[commits]", f"title_max = {s.title_max}",
               f"no_attribution = {'true' if s.no_attribution else 'false'}"]
     if s.dast_url:
         lines += ["", "[dast]", f"url = {_q(s.dast_url)}"]
