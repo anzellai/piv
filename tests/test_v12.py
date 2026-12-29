@@ -1152,6 +1152,34 @@ class TestStages(Base):
         ctx = Context("local", "change", "HEAD", "HEAD", "local", "main")
         self.assertEqual(stages.docs(ctx, self.r.git, self.r.path, config.Settings(), ["docs/a.md"]), [])
 
+    def _links(self, line):
+        self.r.write("docs/b.md", "# b\n")
+        self.r.write("docs/a.md", line + "\n")
+        ctx = Context("local", "change", "HEAD", "HEAD", "local", "main")
+        return [f.key for f in stages.docs(ctx, self.r.git, self.r.path, config.Settings(), ["docs/a.md"])]
+
+    def test_inline_code_is_not_a_link(self):
+        for line in ["Use `rt.Coerce[func(P) any](submit)` here.",
+                     "`![alt](url)`",
+                     "`` a ` [b](missing.md) ``",
+                     "`` x `[a](missing.md)`",
+                     "[a]`x`(missing.md)",
+                     "\\``a [x](missing.md)`",
+                     "\\\\`[x](missing.md)`",
+                     "[`x`](b.md)"]:
+            with self.subTest(line=line):
+                self.assertEqual(self._links(line), [])
+
+    def test_links_outside_code_are_still_checked(self):
+        for line in ["[`x`](missing.md)",
+                     "`x``[y](missing.md)",
+                     "`x` [y](missing.md)",
+                     "\\`a [x](missing.md) `b`",
+                     "`a\\` [x](missing.md) `",
+                     "`a``b` [x](missing.md)"]:
+            with self.subTest(line=line):
+                self.assertEqual(self._links(line), ["docs.link"])
+
     def test_results(self):
         s = config.Settings()
         out = stages.results(self.r.path, s, {"logic": 1, "behaviour": None})

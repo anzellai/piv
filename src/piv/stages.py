@@ -73,6 +73,45 @@ def _new_only(ctx: Context, git: Git, root: str, scan, stage: str) -> list[Findi
 LINK = re.compile(r"\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 
 
+def strip_code_spans(line: str) -> str:
+    """Replace inline code spans with a space, as CommonMark reads them on one line."""
+    out, i = [], 0
+    while i < len(line):
+        c = line[i]
+        if c == "\\":
+            out.append(line[i:i + 2])
+            i += 2
+            continue
+        if c != "`":
+            out.append(c)
+            i += 1
+            continue
+        j = i
+        while j < len(line) and line[j] == "`":
+            j += 1
+        run = j - i
+        k = j
+        close = -1
+        while k < len(line):
+            if line[k] != "`":
+                k += 1
+                continue
+            m = k
+            while m < len(line) and line[m] == "`":
+                m += 1
+            if m - k == run:
+                close = m
+                break
+            k = m
+        if close < 0:
+            out.append(line[i:j])
+            i = j
+        else:
+            out.append(" ")
+            i = close
+    return "".join(out)
+
+
 def docs(ctx: Context, git: Git, root: str, s: Settings, changed: list[str]) -> list[Finding]:
     out = []
     files = changed if ctx.mode == "change" else [p for p in git.ls("HEAD")]
@@ -87,7 +126,7 @@ def docs(ctx: Context, git: Git, root: str, s: Settings, changed: list[str]) -> 
                 in_code = not in_code
             if in_code:
                 continue
-            for target in LINK.findall(line):
+            for target in LINK.findall(strip_code_spans(line)):
                 if re.match(r"^[a-z][a-z0-9+.-]*:", target) or target.startswith("#"):
                     continue
                 rel = target.split("#", 1)[0]
